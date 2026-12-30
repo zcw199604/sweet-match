@@ -12,10 +12,10 @@ export const RULES = {
   POSE_COOLDOWN: 700, EDGE: 30, SLACK: 12
 };
 export const DAMAGE = { head: 100, body: 30, limb: 10 };
-export const POSES = ['stand', 'crouch', 'prone'];
-export const POSE_NAMES = { stand: '站', crouch: '蹲', prone: '趴' };
-// 站着跑得快但目标大，趴下最安全但只能慢慢爬。
-export const SPEED = { stand: 110, crouch: 70, prone: 36 };
+// 六种姿势，从高到低。越难打中的走得越慢；弯腰把头探到身前，对着身体上方打头会落空。
+export const POSES = ['stand', 'side', 'bend', 'crouch', 'curl', 'prone'];
+export const POSE_NAMES = { stand: '站', side: '侧身', bend: '弯腰', crouch: '蹲', curl: '抱团', prone: '趴' };
+export const SPEED = { stand: 110, side: 60, bend: 85, crouch: 70, curl: 18, prone: 36 };
 
 // 地图：windows 是墙上本来就有的窗口（看得穿、子弹直接过、不留洞），steel 是打不穿的钢板，holes 是开局就有的小洞。
 export const MAPS = [
@@ -32,22 +32,38 @@ const num = (v) => typeof v === 'number' && Number.isFinite(v);
 // 每个姿势的部位，按判定顺序排（头 → 身体 → 四肢）。趴下时头朝 face 那一边。
 const SHAPES = {
   stand: [
-    { part: 'head', c: [0, 106, 13] },
-    { part: 'body', r: [-15, 54, 30, 39] },
-    { part: 'limb', r: [-24, 58, 9, 34] }, { part: 'limb', r: [15, 58, 9, 34] },
-    { part: 'limb', r: [-13, 0, 11, 54] }, { part: 'limb', r: [2, 0, 11, 54] }
+    { part: 'head', c: [0, 108, 10] },
+    { part: 'body', r: [-9, 58, 18, 38] },
+    { part: 'limb', r: [-15, 60, 6, 35] }, { part: 'limb', r: [9, 60, 6, 35] },
+    { part: 'limb', r: [-8, 0, 7, 58] }, { part: 'limb', r: [1, 0, 7, 58] }
+  ],
+  side: [
+    { part: 'head', c: [0, 108, 10] },
+    { part: 'body', r: [-5.5, 58, 11, 38] },
+    { part: 'limb', r: [-5, 0, 10, 58] }
+  ],
+  bend: [
+    { part: 'head', c: [30, 58, 10] },
+    { part: 'body', r: [-11, 42, 31, 16] },
+    { part: 'limb', r: [15, 20, 6, 22] },
+    { part: 'limb', r: [-12, 0, 7, 42] }, { part: 'limb', r: [-3, 0, 7, 42] }
   ],
   crouch: [
-    { part: 'head', c: [0, 72, 13] },
-    { part: 'body', r: [-16, 28, 32, 31] },
-    { part: 'limb', r: [-25, 30, 9, 28] }, { part: 'limb', r: [16, 30, 9, 28] },
-    { part: 'limb', r: [-19, 0, 16, 28] }, { part: 'limb', r: [3, 0, 16, 28] }
+    { part: 'head', c: [0, 65, 10] },
+    { part: 'body', r: [-10, 26, 20, 28] },
+    { part: 'limb', r: [-16, 28, 6, 25] }, { part: 'limb', r: [10, 28, 6, 25] },
+    { part: 'limb', r: [-16, 0, 14, 26] }, { part: 'limb', r: [2, 0, 14, 26] }
+  ],
+  curl: [
+    { part: 'head', c: [6, 27, 10] },
+    { part: 'body', r: [-14, 3, 19, 25] },
+    { part: 'limb', r: [5, 0, 12, 18] }
   ],
   prone: [
-    { part: 'head', c: [36, 13, 12] },
-    { part: 'body', r: [-8, 2, 32, 22] },
-    { part: 'limb', r: [24, 0, 22, 7] },
-    { part: 'limb', r: [-50, 2, 42, 10] }, { part: 'limb', r: [-50, 13, 42, 10] }
+    { part: 'head', c: [35, 11, 10] },
+    { part: 'body', r: [-5, 2, 30, 16] },
+    { part: 'limb', r: [22, 0, 22, 5] },
+    { part: 'limb', r: [-46, 1, 41, 7] }, { part: 'limb', r: [-46, 9, 41, 7] }
   ]
 };
 // 某个位置、姿势下各部位的世界坐标：{ part, kind: 'circle', x, y, r } 或 { part, kind: 'rect', x, y, w, h }。
@@ -200,7 +216,7 @@ export function moveHider(state, seat, { x, pose } = {}, now) {
   return changed;
 }
 
-// 狙击的人移动准星（躲的人能看到一道红光大概在哪一列）。
+// 狙击的人移动准星（躲的人看得到准星在哪、往哪移，见 viewFor）。
 export function aimAt(state, seat, { x, y } = {}) {
   if (state.status !== 'playing' || seat !== state.sniper || !['hide', 'aim'].includes(state.phase) || !num(x) || !num(y)) return false;
   state.aim = { x: Math.round(clamp(x, 0, WALL.W) * 10) / 10, y: Math.round(clamp(y, 0, WALL.H) * 10) / 10 };
@@ -245,7 +261,7 @@ export function act(state, seat, action, now) {
 }
 
 // 按座位裁剪：躲的人的位置只在「自己就是躲的人」「透过洞或窗口看得见」「揭晓 / 结束」时才给。
-// 躲的人只知道准星在哪一列（红光），不知道高低。left 是这一阶段还剩多少毫秒（不发绝对时间，免得两边时钟对不上）。
+// 准星双方都看得到：躲的人靠它判断往哪躲（移动轨迹由画面按收到的位置自己连）。left 是这一阶段还剩多少毫秒（不发绝对时间，免得两边时钟对不上）。
 export function viewFor(state, seat, now) {
   const hider = hiderOf(state), map = mapOf(state), h = state.hider;
   const reveal = state.phase === 'reveal' || state.phase === 'over';
@@ -259,20 +275,22 @@ export function viewFor(state, seat, now) {
     holes: wall.holes.map(({ x, y, r, pre }) => (pre ? { x, y, r, pre: true } : { x, y, r })),
     shots: state.shots.map((s) => ({ ...s })), shotCount: state.shotCount,
     body: seen ? { x: h.x, pose: h.pose, face: h.face, cool: seat === hider ? Math.max(0, RULES.POSE_COOLDOWN - (now - h.poseAt)) : 0 } : null,
-    aim: seat === state.sniper ? { ...state.aim } : state.phase === 'aim' ? { x: state.aim.x } : null,
+    aim: seat === state.sniper || state.phase === 'hide' || state.phase === 'aim' ? { ...state.aim } : null,
     last: state.last ? { ...state.last } : null,
     status: state.status, winner: state.winner, reason: state.reason
   };
 }
 
 // ---- 电脑 ----
-// 只用它「应该知道」的东西：狙击时只看得见洞和窗口后面露出来的部位，躲的时候只看得见红光在哪一列。
+// 只用它「应该知道」的东西：狙击时只看得见洞和窗口后面露出来的部位，躲的时候看得见准星在哪。
 export const BOT_LEVELS = {
-  easy: { label: '简单', spread: 20, headChance: 0.1, aimSpeed: 240, settle: 600, react: 900, dodge: 0.45, pick: 0.35 },
-  normal: { label: '普通', spread: 11, headChance: 0.35, aimSpeed: 360, settle: 380, react: 520, dodge: 0.7, pick: 0.7 },
-  hard: { label: '困难', spread: 5, headChance: 0.65, aimSpeed: 520, settle: 220, react: 320, dodge: 0.9, pick: 1 }
+  easy: { label: '简单', spread: 20, headChance: 0.1, aimSpeed: 240, settle: 600, react: 900, dodge: 0.45, pick: 0.35, recall: 9000 },
+  normal: { label: '普通', spread: 11, headChance: 0.35, aimSpeed: 360, settle: 380, react: 520, dodge: 0.7, pick: 0.7, recall: 4500 },
+  hard: { label: '困难', spread: 5, headChance: 0.65, aimSpeed: 520, settle: 220, react: 320, dodge: 0.9, pick: 1, recall: 2600 }
 };
-const POSE_GUESS = [['stand', 0.3], ['crouch', 0.45], ['prone', 0.25]];
+const POSE_GUESS = [['stand', 0.14], ['side', 0.16], ['bend', 0.16], ['crouch', 0.22], ['curl', 0.14], ['prone', 0.18]];
+// 姿势有多难打（0～1，按判定面积和高度估的）：越难的电脑越会挑难打的姿势
+const POSE_SAFE = { stand: 0, side: 0.45, bend: 0.3, crouch: 0.25, curl: 1, prone: 0.6 };
 const centerOf = (p) => (p.kind === 'circle' ? { x: p.x, y: p.y } : { x: p.x + p.w / 2, y: p.y + p.h / 2 });
 
 export function createBot(level = 'normal', seed = 7) {
@@ -294,7 +312,7 @@ export function createBot(level = 'normal', seed = 7) {
       const x = RULES.EDGE + rand() * (WALL.W - RULES.EDGE * 2), pose = pickPose();
       const shown = exposedParts({ x, pose, face: rand() < 0.5 ? 1 : -1 }, holes, map).length;
       const away = avoidX === null ? 0 : Math.min(1, Math.abs(x - avoidX) / 120);
-      const score = -shown * 3 + away * 2 + (rand() - 0.5) * (1 - cfg.pick) * 8;
+      const score = -shown * 3 + away * 2 + POSE_SAFE[pose] * 2 * cfg.pick + (rand() - 0.5) * (1 - cfg.pick) * 8;
       if (!best || score > best.score) best = { x, pose, score };
     }
     return best;
@@ -303,7 +321,8 @@ export function createBot(level = 'normal', seed = 7) {
     const h = state.hider, out = [];
     if (!mem.goal) { const s = chooseSpot(state); mem.goal = s.x; mem.pose = s.pose; mem.wanderAt = now + 2500 + rand() * 3000; }
     if (state.phase === 'aim') {
-      const near = Math.abs(state.aim.x - h.x) < 42;
+      // 准星靠近身体（任何部位 26 以内）才算被瞄上：从头顶上方扫过去不用慌
+      const near = bodyParts(h).some((p) => pointIn(p, state.aim.x, state.aim.y, 26));
       if (near && !mem.laserSince) mem.laserSince = now;
       if (!near) mem.laserSince = 0;
       if (mem.laserSince && now - mem.laserSince > cfg.react) {
@@ -314,7 +333,9 @@ export function createBot(level = 'normal', seed = 7) {
     }
     const dt = Math.max(0, now - h.at) / 1000, step = SPEED[h.pose] * dt;
     const x = Math.abs(mem.goal - h.x) <= step ? mem.goal : h.x + Math.sign(mem.goal - h.x) * step;
-    out.push({ type: 'move', x, pose: mem.pose });
+    // 离目标还远就先跑过去（开枪阶段弯着腰跑），快到了再摆姿势，不会缩成一团慢慢蹭
+    const pose = Math.abs(mem.goal - h.x) > 14 ? (state.phase === 'hide' ? 'stand' : 'bend') : mem.pose;
+    out.push({ type: 'move', x, pose });
     return out;
   }
 
@@ -322,7 +343,9 @@ export function createBot(level = 'normal', seed = 7) {
   function snipe(state, now) {
     const map = mapOf(state), holes = state.walls[hiderOf(state)].holes;
     const shown = exposedParts(state.hider, holes, map);
-    if (shown.length) mem.seen = { x: state.hider.x, pose: state.hider.pose, face: state.hider.face };
+    if (shown.length) mem.seen = { x: state.hider.x, pose: state.hider.pose, face: state.hider.face, at: now };
+    // 看到的位置会过时：简单的电脑一直认准最后看到的地方，难的过一会儿就不信了
+    if (mem.seen && now - mem.seen.at > cfg.recall) mem.seen = null;
     if (state.phase !== 'aim') return [];
     if (!mem.nextShotAt) mem.nextShotAt = now + 900 + rand() * 1500;
     if (!mem.target) {
@@ -333,7 +356,7 @@ export function createBot(level = 'normal', seed = 7) {
         ({ x: tx, y: ty } = centerOf(p));
       } else if (mem.seen) {
         const parts = bodyParts({ ...mem.seen, x: mem.seen.x + gauss() * 35 });
-        const p = rand() < cfg.headChance ? parts[0] : parts[1];
+        const p = rand() < cfg.headChance * 0.4 ? parts[0] : parts[1];   // 凭印象打，赌爆头多半打空
         ({ x: tx, y: ty } = centerOf(p));
       } else {
         const p = bodyParts({ x: RULES.EDGE + rand() * (WALL.W - RULES.EDGE * 2), pose: pickPose(), face: rand() < 0.5 ? 1 : -1 })[1];

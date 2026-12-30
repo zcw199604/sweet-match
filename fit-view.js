@@ -58,21 +58,31 @@ export function placeRegions(list, cw, ch) {
 }
 
 // canvas：游戏画布；width / height：逻辑尺寸；regions：见上；onChange：进出全屏、尺寸变化后要重画一帧。
-export function fitView(canvas, { width, height, regions = null, onChange = () => {} }) {
+// crisp：不在全屏时画布像素跟着实际显示大小走（默认按逻辑尺寸 × dpr，放大显示会糊）。
+export function fitView(canvas, { width, height, regions = null, onChange = () => {}, crisp = false }) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const visible = canvas.getContext('2d');
-  let active = false, cssW = width, cssH = height;
+  let active = false, cssW = width, cssH = height, density = dpr;
   let placed = [], scale = 1;
   let off = null, offCtx = null;
   // 全屏样式按这个标记把容器撑满可用区域（style.css 的全屏段）
   if (regions && canvas.parentElement) canvas.parentElement.dataset.fit = '';
 
+  // 不在全屏时：按逻辑尺寸和密度定画布像素。返回有没有变
+  function plain() {
+    const shown = crisp ? frameRect(canvas).width : 0;
+    density = shown > 0 ? Math.min(3, Math.max(1, shown * dpr / width)) : dpr;
+    const w = Math.round(width * density), h = Math.round(height * density);
+    if (canvas.width === w && canvas.height === h) return false;
+    canvas.width = w; canvas.height = h;
+    return true;
+  }
   function sync() {
     if (regions && canvas.parentElement && !('fit' in canvas.parentElement.dataset)) canvas.parentElement.dataset.fit = '';
     const want = Boolean(regions) && isFull();
     const box = frameRect(canvas);
     const changed = want !== active || (want && (Math.round(box.width) !== cssW || Math.round(box.height) !== cssH));
-    if (!changed) return;
+    if (!changed) { if (crisp && !active && plain()) onChange(); return; }
     active = want;
     canvas.classList.toggle('fit-active', active);
     canvas.parentElement?.classList.toggle('fit-active', active);
@@ -81,7 +91,7 @@ export function fitView(canvas, { width, height, regions = null, onChange = () =
       canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr);
     } else {
       cssW = width; cssH = height;
-      canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+      plain();
     }
     onChange();
   }
@@ -103,12 +113,14 @@ export function fitView(canvas, { width, height, regions = null, onChange = () =
     dpr,
     get active() { return active; },
     // 「逻辑坐标」的变换倍数：画到一半要 setTransform 回逻辑坐标时用它代替 dpr
-    get unit() { return active ? scale : dpr; },
+    get unit() { return active ? scale : density; },
     sync,
+    // 换一套逻辑尺寸（横竖布局切换）
+    resize(w, h) { width = w; height = h; placed = []; if (active) layout(); else plain(); onChange(); },
     // 开始画一帧：返回要画进去的 ctx，已经设好「逻辑坐标」的变换并清空。
     begin() {
       if (!active) {
-        visible.setTransform(dpr, 0, 0, dpr, 0, 0);
+        visible.setTransform(density, 0, 0, density, 0, 0);
         visible.clearRect(0, 0, width, height);
         return visible;
       }

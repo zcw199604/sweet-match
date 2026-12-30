@@ -2,7 +2,7 @@
 // lead：大厅里的一句说明（棋类用默认文案）；seats：座位对应的称呼（和服务端的座位顺序一致）；seatName(seat, view)：称呼要看对局内容时用它（飞行棋的队伍）；
 // leaveWarning(view)：对局中离开时的确认文案（返回空用默认的「判对手获胜」）；race：竞速游戏；noSwap：没有先后手可换（再来一局不提供「换边」）；options：创建房间时玩家能选的项目（键名要和服务端适配器的 init 对上）。
 export const ONLINE_GAMES = {
-  gomoku: { seats: ['黑方', '白方'], load: () => import('./board-games.js'), mount: 'mountGomoku' },
+  gomoku: { seats: ['黑方', '白方'], load: () => import('./arcade/gomoku.js'), mount: 'mountGomoku' },
   reversi: { seats: ['黑方', '白方'], load: () => import('./board-games.js'), mount: 'mountReversi' },
   draughts: { seats: ['白方', '黑方'], load: () => import('./board-games.js'), mount: 'mountDraughts' },
   jungle: { seats: ['红方', '蓝方'], load: () => import('./board-games.js'), mount: 'mountJungle' },

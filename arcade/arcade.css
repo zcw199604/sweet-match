@@ -1,0 +1,898 @@
+@keyframes ga-solo-result {
+  0% { opacity: 0; transform: scale(.9); }
+  70% { opacity: 1; transform: scale(1.025); }
+  100% { opacity: 1; transform: scale(1); }
+}
+:root #game-stage.solo-stage {
+  min-height: 0;
+  padding: 12px;
+}
+:root .solo-stage .stage-top {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+:root .solo-stage .stage-top > div:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+:root .solo-stage .stage-actions {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+:root .solo-stage .stage-top button {
+  min-height: 34px;
+  padding: 6px 8px;
+}
+:root .solo-stage .stage-top button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+:root .solo-stage #score-text,
+:root .solo-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:root .solo-stage .solo-placeholder,
+:root .solo-stage .solo-board {
+  width: min(100%, 468px, calc(max(410px, 100dvh - 200px) * var(--ar, .5769)));
+  margin: 0 auto;
+}
+:root .solo-stage .solo-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 220px;
+  border-radius: 14px;
+  background: var(--stage-sub-bg);
+  color: var(--fg);
+}
+:root .solo-stage .solo-board:empty { display: none; }
+:root .solo-stage .solo-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  touch-action: manipulation;
+}
+:root .solo-stage .solo-canvas.fit-active { border-radius: 0; }
+:root .solo-stage .solo-help {
+  font-size: 12px;
+  color: var(--game-meta);
+}
+:root .solo-stage .solo-help p { margin: 6px 0; }
+:root .solo-stage .solo-help details { margin: 6px auto 0; max-width: 40em; }
+:root .solo-stage .solo-help summary { cursor: pointer; color: var(--accent-ink); }
+:root .solo-stage .solo-overlay:not([hidden]) {
+  position: absolute;
+  inset: 20% 0 0;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 12px;
+  pointer-events: none;
+}
+:root .solo-stage .solo-result {
+  position: relative;
+  pointer-events: auto;
+  width: min(100%, 285px);
+  padding: 18px;
+  text-align: center;
+  border: 1px solid var(--solo-card-line, var(--stage-line));
+  border-radius: 17px;
+  background: var(--solo-card-bg, var(--stage-bg));
+  color: var(--solo-card-fg, var(--fg));
+  box-shadow: 0 15px 55px #081a16b3;
+  animation: ga-solo-result .28s ease-out both;
+}
+:root .solo-stage .solo-result::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid var(--solo-card-inset, transparent);
+  border-radius: 12px;
+  pointer-events: none;
+}
+:root .solo-stage .solo-result-title {
+  display: block;
+  color: var(--solo-card-title, currentColor);
+  font-family: var(--solo-card-title-font, inherit);
+  font-size: 21px;
+  font-weight: 900;
+}
+:root .solo-stage .solo-result-ornament {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 0 auto 5px;
+  color: var(--solo-card-title, currentColor);
+  font-size: 12px;
+}
+:root .solo-stage .solo-result-ornament::before,
+:root .solo-stage .solo-result-ornament::after {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background: currentColor;
+}
+:root .solo-stage .solo-result-stamp {
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  transform: rotate(10deg);
+  border: 1px solid var(--solo-card-line, var(--stage-line));
+  border-radius: 4px;
+  padding: 3px 7px;
+  background: var(--solo-card-primary-bg, var(--cta-bg));
+  color: var(--solo-card-primary-fg, #fff);
+  font-size: 11px;
+  font-weight: 800;
+}
+:root .solo-stage .solo-result p { margin: 8px 0; font-size: 12px; }
+:root .solo-stage .solo-result .solo-result-score { font-size: 23px; font-weight: 800; }
+:root .solo-stage .solo-result-note { min-height: 1.4em; color: var(--solo-card-note, var(--game-meta)); }
+:root .solo-stage .solo-result-actions { display: flex; justify-content: center; gap: 8px; }
+:root .solo-stage .solo-result-actions button {
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--solo-card-button-line, var(--stage-btn-line));
+  border-radius: 9px;
+  background: var(--solo-card-button-bg, var(--stage-btn-bg));
+  color: var(--solo-card-fg, var(--fg));
+  font-size: 12px;
+  font-weight: 700;
+}
+:root .solo-stage .solo-result-actions .solo-primary {
+  background: var(--solo-card-primary-bg, var(--cta-bg));
+  color: var(--solo-card-primary-fg, #fff);
+}
+:root .solo-stage[data-solo-game="mahjong"] {
+  --solo-full-bg: #0a2019;
+  --solo-full-fg: #fff2d0;
+  --solo-full-button-bg: #1c3b30;
+  --solo-full-button-line: #94784d;
+  --solo-card-bg: linear-gradient(145deg, #2a5544, #12352a 46%, #102b23);
+  --solo-card-line: #ddb461;
+  --solo-card-inset: #b08a497c;
+  --solo-card-fg: #fff1d5;
+  --solo-card-note: #ebd8b2;
+  --solo-card-title: #ffe0a1;
+  --solo-card-title-font: "Songti SC", "Noto Serif SC", "STSong", SimSun, serif;
+  --solo-card-button-bg: #234437;
+  --solo-card-button-line: #b39154;
+  --solo-card-primary-bg: linear-gradient(170deg, #96352d, #682426);
+  --solo-card-primary-fg: #ffe6b3;
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-result[data-tone="lost"] {
+  --solo-card-bg: linear-gradient(155deg, #233b31, #112820 50%, #0a1e18);
+}
+@media (max-width: 480px) {
+:root .solo-stage .stage-top { justify-content: center; }
+:root .solo-stage .stage-top > div:first-child { position: absolute; }
+:root .solo-stage .stage-top #seat-text { display: none; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+:root .solo-stage .stage-top { flex-direction: row; }
+:root .solo-stage .solo-board {
+    grid-row: 1 / 4;
+    width: min(100%, 375px, calc(max(310px, 100dvh - 88px) * var(--ar, .5769)));
+  }
+:root .solo-stage .solo-placeholder { grid-column: 1; grid-row: 1 / 4; }
+}
+:root body.game-full #game #game-stage.solo-stage {
+  padding: 8px;
+  background: var(--solo-full-bg, var(--stage-bg));
+}
+:root body.game-full #game #game-stage.solo-stage .stage-top {
+  justify-content: center;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+:root body.game-full #game #game-stage.solo-stage .stage-top > div:first-child { position: absolute; }
+:root body.game-full #game-stage.solo-stage .stage-top button:not(.full-button) {
+  background: var(--solo-full-button-bg, var(--stage-btn-bg));
+  color: var(--solo-full-fg, var(--fg));
+  border-color: var(--solo-full-button-line, var(--stage-btn-line));
+}
+:root body.game-full .solo-stage .stage-actions > button { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+:root .solo-stage .solo-result { animation: none; }
+}
+:root main:has(.solo-stage[data-solo-game="mahjong"]) {
+  padding-inline: clamp(10px, 2.2vw, 44px);
+}
+:root #game:has(.solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --mahjong-height: max(170px, 100dvh - var(--mahjong-board-top, 180px) - 24px);
+  width: min(100%, calc(var(--mahjong-height) * 998 / 624 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="mahjong"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  max-width: none;
+  width: 100%;
+}
+:root .solo-stage .solo-layer:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  pointer-events: none;
+}
+:root .solo-stage .solo-static { z-index: 0; }
+:root .solo-stage .solo-ambient { z-index: 1; }
+:root .solo-stage .solo-foreground { position: relative; z-index: 2; }
+:root .solo-stage .solo-overlay { z-index: 3; }
+:root body.game-full #game-stage.solo-stage[data-solo-game="mahjong"]:has(.solo-board[data-layout="landscape"]) .solo-layer {
+  border-radius: 0;
+}
+:root body.game-full #game-stage.solo-stage[data-solo-game="mahjong"]:has(.solo-board[data-layout="landscape"]) .stage-top button {
+  min-height: 44px;
+  font-size: 16px;
+  padding-inline: 12px;
+}
+:root .solo-stage .solo-board[data-layout="landscape"] .solo-overlay {
+  inset-block-start: 0;
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-overlay {
+  container-type: inline-size;
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result {
+  --mj-card-unit: clamp(1px, calc((25.45cqw + 76px) / 285), 2.105263px);
+  width: min(100%, calc(285 * var(--mj-card-unit)));
+  padding: calc(18 * var(--mj-card-unit));
+  border-radius: calc(17 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result::before {
+  inset: calc(5 * var(--mj-card-unit));
+  border-radius: calc(12 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-title {
+  font-size: calc(21 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result p {
+  margin-block: calc(8 * var(--mj-card-unit));
+  font-size: calc(12 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result .solo-result-score {
+  font-size: calc(23 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-ornament {
+  gap: calc(7 * var(--mj-card-unit));
+  margin-bottom: calc(5 * var(--mj-card-unit));
+  font-size: calc(12 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-ornament::before,
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-ornament::after {
+  width: calc(28 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-stamp {
+  top: calc(-8 * var(--mj-card-unit));
+  right: calc(8 * var(--mj-card-unit));
+  padding: calc(3 * var(--mj-card-unit)) calc(7 * var(--mj-card-unit));
+  font-size: calc(11 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-actions {
+  gap: calc(8 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="mahjong"] .solo-board[data-layout="landscape"] .solo-result-actions button {
+  min-height: max(44px, calc(36 * var(--mj-card-unit)));
+  padding: calc(5 * var(--mj-card-unit)) calc(12 * var(--mj-card-unit));
+  font-size: calc(12 * var(--mj-card-unit));
+}
+:root .solo-stage[data-solo-game="suika"] {
+  --solo-full-bg: #0d5d74;
+  --solo-full-fg: #fff8e8;
+  --solo-full-button-bg: #14758a;
+  --solo-full-button-line: #8de4e8;
+  --solo-card-bg: linear-gradient(145deg, #fff1d4, #ffd1a3 55%, #f18b78);
+  --solo-card-line: #f05a68;
+  --solo-card-fg: #54253b;
+  --solo-card-inset: #fff2d0;
+  --solo-card-note: #653144;
+  --solo-card-title: #c73552;
+  --solo-card-button-bg: #fff4dc;
+  --solo-card-button-line: #ed9b78;
+  --solo-card-primary-bg: linear-gradient(170deg, #ef5c67, #c93c61);
+  --solo-card-primary-fg: #fff;
+}
+:root main:has(.solo-stage[data-solo-game="suika"]) {
+  padding-inline: clamp(10px, 2.2vw, 44px);
+}
+:root #game:has(.solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --suika-height: max(170px, 100dvh - var(--suika-board-top, 180px) - 22px);
+  --suika-wide-ar: calc(998 / 624);
+  width: min(100%, calc(var(--suika-height) * var(--suika-wide-ar) + 26px));
+  max-width: none;
+}
+@media (max-height: 589px) {
+:root #game:has(.solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+    --suika-wide-ar: calc(1270 / 624);
+  }
+}
+:root #game-stage.solo-stage[data-solo-game="suika"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board {
+  border-radius: 14px;
+  background: linear-gradient(#60cdee, #bcefe7 48%, #f7d39c);
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  max-width: none;
+  width: 100%;
+}
+:root .solo-stage[data-solo-game="suika"] .solo-canvas {
+  touch-action: none;
+}
+:root .solo-stage[data-solo-game="suika"] .solo-canvas:focus-visible {
+  outline: 2px solid #125d7c;
+  outline-offset: -4px;
+}
+:root body.game-full .solo-stage[data-solo-game="suika"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root body.game-full #game-stage.solo-stage[data-solo-game="suika"]:has(.solo-board[data-layout="landscape"]) .stage-top button {
+  min-height: 44px;
+  font-size: 16px;
+  padding-inline: 12px;
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-overlay {
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result {
+  --suika-card-unit: clamp(1px, .17cqh, 2px);
+  width: min(100%, calc(290 * var(--suika-card-unit)));
+  padding: calc(18 * var(--suika-card-unit));
+  border-radius: calc(17 * var(--suika-card-unit));
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result-title {
+  font-size: calc(21 * var(--suika-card-unit));
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result p,
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result button {
+  font-size: calc(12 * var(--suika-card-unit));
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result .solo-result-score {
+  font-size: calc(23 * var(--suika-card-unit));
+}
+:root .solo-stage[data-solo-game="suika"] .solo-board[data-layout="landscape"] .solo-result button {
+  min-height: max(38px, calc(33 * var(--suika-card-unit)));
+}
+:root .solo-stage[data-solo-game="sudoku"] {
+  --solo-full-bg: #080e24;
+  --solo-full-fg: #e9f6ff;
+  --solo-full-button-bg: #192849;
+  --solo-full-button-line: #627bc3;
+  --solo-card-bg: linear-gradient(146deg, #23345f, #141e40 45%, #221948);
+  --solo-card-line: #90b4ff;
+  --solo-card-inset: #9bb3ff61;
+  --solo-card-fg: #eef5ff;
+  --solo-card-note: #c1d1f4;
+  --solo-card-title: #bcf4ff;
+  --solo-card-button-bg: #283159;
+  --solo-card-button-line: #8496d4;
+  --solo-card-primary-bg: linear-gradient(145deg, #b3f4ff, #beb0ff);
+  --solo-card-primary-fg: #131944;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result[data-tone="lost"] {
+  --solo-card-bg: linear-gradient(145deg, #38294e, #171e3c 55%, #1c1834);
+  --solo-card-title: #ffbbcd;
+}
+:root main:has(.solo-stage[data-solo-game="sudoku"]) {
+  padding-inline: clamp(10px, 2vw, 38px);
+}
+:root #game:has(.solo-stage[data-solo-game="sudoku"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --sudoku-height: max(300px, 100dvh - var(--sudoku-board-top, 176px) - 24px);
+  width: min(100%, calc(var(--sudoku-height) * 1.6 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="sudoku"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-board {
+  background: #080e24;
+  border-radius: 14px;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  width: 100%;
+  max-width: none;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-board:focus-within .solo-canvas:focus-visible {
+  outline: 2px solid #9ee6ff;
+  outline-offset: -3px;
+}
+:root body.game-full .solo-stage[data-solo-game="sudoku"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result {
+  --sudoku-card-u: clamp(.85px, calc(1cqh / 6), 2px);
+  width: min(100%, calc(285 * var(--sudoku-card-u)));
+  padding: calc(18 * var(--sudoku-card-u));
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result-title {
+  font-size: calc(22 * var(--sudoku-card-u));
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result p {
+  margin-block: calc(8 * var(--sudoku-card-u));
+  font-size: calc(12 * var(--sudoku-card-u));
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result .solo-result-score {
+  font-size: calc(26 * var(--sudoku-card-u));
+  font-variant-numeric: tabular-nums;
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result-actions button {
+  min-height: max(36px, calc(32 * var(--sudoku-card-u)));
+  font-size: calc(12 * var(--sudoku-card-u));
+}
+:root .solo-stage[data-solo-game="sudoku"] .solo-result-ornament,
+:root .solo-stage[data-solo-game="sudoku"] .solo-result-stamp {
+  font-size: calc(12 * var(--sudoku-card-u));
+}
+:root .solo-stage[data-solo-game="duck"] {
+  --solo-full-bg: #257d89;
+  --solo-full-fg: #174c4d;
+  --solo-full-button-bg: #e5faf0;
+  --solo-full-button-line: #538f83;
+  --solo-card-bg: linear-gradient(154deg, #fffdf0, #ecf9e4 50%, #c4eee0);
+  --solo-card-line: #5b9a86;
+  --solo-card-inset: #9fceb5;
+  --solo-card-fg: #214e4c;
+  --solo-card-title: #155659;
+  --solo-card-note: #395c52;
+  --solo-card-button-bg: #f6fdf1;
+  --solo-card-button-line: #699f8e;
+  --solo-card-primary-bg: linear-gradient(165deg, #ffe390, #ffcc59);
+  --solo-card-primary-fg: #533b18;
+}
+:root main:has(.solo-stage[data-solo-game="duck"]) {
+  padding-inline: clamp(10px, 2.2vw, 44px);
+}
+:root #game:has(.solo-stage[data-solo-game="duck"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --duck-height: max(270px, 100dvh - var(--duck-board-top, 180px) - 24px);
+  width: min(100%, calc(var(--duck-height) * 1040 / 600 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="duck"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  width: 100%;
+  max-width: none;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-board {
+  position: relative;
+  border-radius: 14px;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-canvas {
+  touch-action: none;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-canvas:focus-visible {
+  outline: 2px solid #1b7276;
+  outline-offset: 2px;
+}
+:root body.game-full .solo-stage[data-solo-game="duck"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root body.game-full .solo-stage[data-solo-game="duck"]:has(.solo-board[data-layout="landscape"]) .stage-top button {
+  min-height: 40px;
+  padding-inline: 12px;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-result {
+  --duck-card-unit: clamp(.84px, calc(1cqh / 5.5), 2.05px);
+  width: min(100%, calc(284 * var(--duck-card-unit)));
+  border-radius: calc(17 * var(--duck-card-unit));
+  padding: calc(18 * var(--duck-card-unit));
+  box-shadow: 0 15px 55px #1c53647d;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-result-title {
+  font-size: calc(23 * var(--duck-card-unit));
+}
+:root .solo-stage[data-solo-game="duck"] .solo-result p {
+  margin-block: calc(8 * var(--duck-card-unit));
+  font-size: calc(12 * var(--duck-card-unit));
+}
+:root .solo-stage[data-solo-game="duck"] .solo-result .solo-result-score {
+  font-size: calc(28 * var(--duck-card-unit));
+  font-variant-numeric: tabular-nums;
+}
+:root .solo-stage[data-solo-game="duck"] .solo-result-actions button {
+  min-height: max(36px, calc(32 * var(--duck-card-unit)));
+  padding-inline: calc(12 * var(--duck-card-unit));
+  font-size: calc(12 * var(--duck-card-unit));
+}
+:root .solo-stage[data-solo-game="duck"] .solo-board[data-layout="portrait"]:not(body.game-full *) {
+  width: min(100%, 392px);
+}
+@media (max-width: 400px) and (orientation: portrait) {
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="duck"] .stage-top {
+    gap: 4px;
+  }
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="duck"] .stage-top button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+:root .solo-stage[data-solo-game="solitaire"] {
+  --solo-full-bg: #102c24;
+  --solo-full-fg: #ffebbb;
+  --solo-full-button-bg: #183e32;
+  --solo-full-button-line: #b68d52;
+  --solo-card-bg: linear-gradient(146deg, #284d3d, #102c24 55%, #0a211b);
+  --solo-card-line: #dbb372;
+  --solo-card-inset: #cda3628c;
+  --solo-card-fg: #fff2d2;
+  --solo-card-title: #ffe3a7;
+  --solo-card-note: #f1d8a7;
+  --solo-card-button-bg: #16382e;
+  --solo-card-button-line: #c6a371;
+  --solo-card-primary-bg: linear-gradient(155deg, #fff0bb, #d8aa65);
+  --solo-card-primary-fg: #2b1a0b;
+}
+:root main:has(.solo-stage[data-solo-game="solitaire"]) {
+  padding-inline: clamp(10px, 2.2vw, 44px);
+}
+:root #game:has(.solo-stage[data-solo-game="solitaire"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --solitaire-height: max(244px, 100dvh - var(--solitaire-board-top, 190px) - 20px);
+  width: min(100%, calc(var(--solitaire-height) * 1060 / 600 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="solitaire"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-board {
+  position: relative;
+  border-radius: 14px;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-board:not(body.game-full *) { width: min(100%, 406px); }
+:root .solo-stage[data-solo-game="solitaire"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  width: 100%;
+  max-width: none;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-canvas { touch-action: pan-y; }
+:root body.game-full .solo-stage[data-solo-game="solitaire"] .solo-canvas { touch-action: none; }
+:root .solo-stage[data-solo-game="solitaire"] .solo-canvas:focus-visible {
+  outline: 2px solid #bf9755;
+  outline-offset: 2px;
+}
+:root body.game-full .solo-stage[data-solo-game="solitaire"] :is(.solo-board, .solo-layer) { border-radius: 0; }
+:root body.game-full #game-stage.solo-stage[data-solo-game="solitaire"] .stage-top button {
+  white-space: nowrap;
+}
+@media (max-width: 400px) and (orientation: portrait) {
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="solitaire"] .stage-top {
+    gap: 4px;
+  }
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="solitaire"] .stage-top button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-result {
+  --solitaire-card-u: clamp(.72px, calc(1cqh / 5.2), 2.05px);
+  width: min(100%, calc(288 * var(--solitaire-card-u)));
+  padding: calc(18 * var(--solitaire-card-u));
+  box-shadow: 0 16px 55px #031813bd;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-result-title {
+  font: 900 calc(24 * var(--solitaire-card-u)) "Songti SC", Georgia, serif;
+  letter-spacing: .14em;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-result p {
+  margin-block: calc(7 * var(--solitaire-card-u));
+  font-size: calc(13 * var(--solitaire-card-u));
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-result .solo-result-score {
+  font-size: calc(27 * var(--solitaire-card-u));
+  font-variant-numeric: tabular-nums;
+}
+:root .solo-stage[data-solo-game="solitaire"] .solo-result-actions button {
+  min-height: max(32px, calc(33 * var(--solitaire-card-u)));
+  font-size: max(11px, calc(12 * var(--solitaire-card-u)));
+}
+:root .solo-stage[data-solo-game="nonogram"] {
+  --solo-full-bg: #75d9ed;
+  --solo-full-fg: #193f61;
+  --solo-full-button-bg: #f1fcf7;
+  --solo-full-button-line: #6188a4;
+  --solo-card-bg: linear-gradient(152deg, #fffef4, #f1fcf7 59%, #c5f0e5);
+  --solo-card-line: #547b99;
+  --solo-card-inset: #a3cbdb;
+  --solo-card-fg: #193f61;
+  --solo-card-title: #963747;
+  --solo-card-note: #435e76;
+  --solo-card-button-bg: #fffdfa;
+  --solo-card-button-line: #638ca4;
+  --solo-card-primary-bg: linear-gradient(155deg, #ffdcbd, #ffa695);
+  --solo-card-primary-fg: #622839;
+}
+:root main:has(.solo-stage[data-solo-game="nonogram"]) {
+  padding-inline: clamp(8px, 2vw, 40px);
+}
+:root #game:has(.solo-stage[data-solo-game="nonogram"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --nonogram-height: max(175px, 100dvh - var(--nonogram-board-top, 176px) - 24px);
+  width: min(100%, calc(var(--nonogram-height) * 1040 / 600 + 26px));
+  max-width: none;
+}
+@media (max-height: 599px) {
+:root #game:has(.solo-stage[data-solo-game="nonogram"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+    width: min(100%, calc(var(--nonogram-height) * 1490 / 600 + 26px));
+  }
+}
+:root #game-stage.solo-stage[data-solo-game="nonogram"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-board {
+  position: relative;
+  border-radius: 14px;
+  background: linear-gradient(#60cef3, #b9fbe0);
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  max-width: none;
+  width: 100%;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-board[data-layout="portrait"]:not(body.game-full *) {
+  width: min(100%, 420px);
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-canvas {
+  touch-action: pan-y;
+}
+:root body.game-full .solo-stage[data-solo-game="nonogram"] .solo-canvas {
+  touch-action: none;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-canvas:focus-visible {
+  outline: 2px solid #244e72;
+  outline-offset: -3px;
+}
+:root body.game-full .solo-stage[data-solo-game="nonogram"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root body.game-full #game-stage.solo-stage[data-solo-game="nonogram"]:has(.solo-board[data-layout="landscape"]) .stage-top button {
+  min-height: 40px;
+  padding-inline: 12px;
+}
+@media (max-width: 400px) and (orientation: portrait) {
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="nonogram"] .stage-top {
+    gap: 4px;
+  }
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="nonogram"] .stage-top button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-result {
+  --nonogram-card-unit: clamp(.85px, calc(1cqh / 5.1), 2.05px);
+  width: min(100%, calc(286 * var(--nonogram-card-unit)));
+  border-radius: calc(17 * var(--nonogram-card-unit));
+  padding: calc(17 * var(--nonogram-card-unit));
+  box-shadow: 0 15px 55px #285e8180;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-result-title {
+  font-size: calc(23 * var(--nonogram-card-unit));
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-result p {
+  margin-block: calc(7 * var(--nonogram-card-unit));
+  font-size: max(11px, calc(12 * var(--nonogram-card-unit)));
+  line-break: strict;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-result .solo-result-score {
+  font-size: calc(28 * var(--nonogram-card-unit));
+  font-variant-numeric: tabular-nums;
+}
+:root .solo-stage[data-solo-game="nonogram"] .solo-result-actions button {
+  min-height: max(36px, calc(32 * var(--nonogram-card-unit)));
+  padding-inline: calc(12 * var(--nonogram-card-unit));
+  font-size: max(11px, calc(12 * var(--nonogram-card-unit)));
+}
+:root .solo-stage[data-solo-game="tilematch"] {
+  --solo-full-bg: #6d954b;
+  --solo-full-fg: #334a20;
+  --solo-full-button-bg: #fff6d8;
+  --solo-full-button-line: #929854;
+  --solo-card-bg: linear-gradient(148deg, #fffbea, #fdf4d8 53%, #e6eabf);
+  --solo-card-line: #899350;
+  --solo-card-inset: #c7bb85;
+  --solo-card-fg: #38511f;
+  --solo-card-title: #405e22;
+  --solo-card-note: #574e32;
+  --solo-card-button-bg: #fffbee;
+  --solo-card-button-line: #9f995f;
+  --solo-card-primary-bg: linear-gradient(155deg, #ffe7a0, #edc074);
+  --solo-card-primary-fg: #553719;
+}
+:root main:has(.solo-stage[data-solo-game="tilematch"]) {
+  padding-inline: clamp(10px, 2vw, 42px);
+}
+:root #game:has(.solo-stage[data-solo-game="tilematch"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --tilematch-height: max(246px, 100dvh - var(--tilematch-board-top, 184px) - 24px);
+  width: min(100%, calc(var(--tilematch-height) * 1050 / 600 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="tilematch"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-board {
+  position: relative;
+  border-radius: 14px;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  width: 100%;
+  max-width: none;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-board[data-layout="portrait"]:not(body.game-full *) {
+  width: min(100%, 406px);
+}
+@media (max-width: 360px) {
+:root #game-stage.solo-stage[data-solo-game="tilematch"]:not(body.game-full *) { padding-inline: 8px; }
+}
+:root .solo-stage[data-solo-game="tilematch"] .tilematch-pile { z-index: 1; }
+:root .solo-stage[data-solo-game="tilematch"] .solo-canvas:focus-visible {
+  outline: 2px solid #38551c;
+  outline-offset: -2px;
+}
+:root body.game-full .solo-stage[data-solo-game="tilematch"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-result {
+  --tilematch-unit: clamp(.84px, calc(1cqh / 4.6), 2.1px);
+  width: min(100%, calc(283 * var(--tilematch-unit)));
+  padding: calc(17 * var(--tilematch-unit));
+  border-radius: calc(16 * var(--tilematch-unit));
+  text-wrap: pretty;
+  line-break: strict;
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-result-title {
+  font-size: calc(24 * var(--tilematch-unit));
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-result p,
+:root .solo-stage[data-solo-game="tilematch"] .solo-result-actions button {
+  font-size: calc(12 * var(--tilematch-unit));
+  margin-block: calc(5 * var(--tilematch-unit));
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-result .solo-result-score {
+  font-size: calc(21 * var(--tilematch-unit));
+}
+:root .solo-stage[data-solo-game="tilematch"] .solo-result-actions button {
+  min-height: max(36px, calc(31 * var(--tilematch-unit)));
+  padding-inline: calc(10 * var(--tilematch-unit));
+}
+@media (max-width: 400px) and (orientation: portrait) {
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="tilematch"] .stage-top {
+    gap: 4px;
+  }
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="tilematch"] .stage-top button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+:root .solo-stage[data-solo-game="klotski"] {
+  --solo-full-bg: #3c291f;
+  --solo-full-fg: #ffebc0;
+  --solo-full-button-bg: #573629;
+  --solo-full-button-line: #c39460;
+  --solo-card-bg: linear-gradient(152deg, #68422d, #40291e 52%, #51251e);
+  --solo-card-line: #e3b678;
+  --solo-card-inset: #d6a56685;
+  --solo-card-fg: #fff0d3;
+  --solo-card-note: #f1d6b0;
+  --solo-card-title: #ffe3a2;
+  --solo-card-title-font: "Kaiti SC", KaiTi, "STKaiti", "Songti SC", SimSun, serif;
+  --solo-card-button-bg: #674332;
+  --solo-card-button-line: #c89a63;
+  --solo-card-primary-bg: linear-gradient(160deg, #9a4030, #6f201b);
+  --solo-card-primary-fg: #ffeab7;
+}
+:root main:has(.solo-stage[data-solo-game="klotski"]) {
+  padding-inline: clamp(10px, 2vw, 42px);
+}
+:root #game:has(.solo-stage[data-solo-game="klotski"] .solo-board[data-layout="landscape"]):not(body.game-full *) {
+  --klotski-height: max(248px, 100dvh - var(--klotski-board-top, 180px) - 24px);
+  width: min(100%, calc(var(--klotski-height) * 1.6 + 26px));
+  max-width: none;
+}
+:root #game-stage.solo-stage[data-solo-game="klotski"]:has(.solo-board[data-layout="landscape"]):not(body.game-full *) {
+  display: block;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-board {
+  position: relative;
+  background: #775235;
+  border-radius: 14px;
+  width: min(100%, 392px);
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-board[data-layout="landscape"]:not(body.game-full *) {
+  width: 100%;
+  max-width: none;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-canvas {
+  touch-action: pan-y;
+}
+:root body.game-full .solo-stage[data-solo-game="klotski"] .solo-canvas {
+  touch-action: none;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-canvas:focus-visible {
+  outline: 2px solid #ffe0a1;
+  outline-offset: -3px;
+}
+:root body.game-full .solo-stage[data-solo-game="klotski"] :is(.solo-board, .solo-layer) {
+  border-radius: 0;
+}
+:root body.game-full .solo-stage[data-solo-game="klotski"]:has(.solo-board[data-layout="landscape"]) .stage-top button {
+  min-height: 40px;
+  padding-inline: 12px;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-overlay {
+  inset-block-start: 0;
+  container-type: size;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-result {
+  --klotski-unit: clamp(.83px, calc(1cqh / 5.05), 2.1px);
+  width: min(100%, calc(286 * var(--klotski-unit)));
+  padding: calc(17 * var(--klotski-unit));
+  border-radius: calc(16 * var(--klotski-unit));
+  text-wrap: pretty;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-result-title {
+  font-size: calc(25 * var(--klotski-unit));
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-result p,
+:root .solo-stage[data-solo-game="klotski"] .solo-result-actions button {
+  font-size: calc(12 * var(--klotski-unit));
+  margin-block: calc(6 * var(--klotski-unit));
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-result .solo-result-score {
+  font-size: calc(23 * var(--klotski-unit));
+  font-variant-numeric: tabular-nums;
+}
+:root .solo-stage[data-solo-game="klotski"] .solo-result-actions button {
+  min-height: max(36px, calc(31 * var(--klotski-unit)));
+  padding-inline: calc(10 * var(--klotski-unit));
+  white-space: nowrap;
+}
+@media (max-width: 400px) and (orientation: portrait) {
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="klotski"] .stage-top {
+    gap: 4px;
+  }
+:root body.game-full:not(.full-rot) #game #game-stage.solo-stage[data-solo-game="klotski"] .stage-top button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+/* ---- 本站的接入层：以上从 AnonChat 的 games.css 抽取（来源见 arcade/SOURCE.md），以下只在本站有 ---- */
+:root { --stage-line: #ffffff2e; --stage-bg: #171c28; --stage-sub-bg: #0d1421; --stage-btn-line: #ffffff2e; --stage-btn-bg: #ffffff14; --cta-bg: #8e7bff; --game-meta: #aeb5c4; }
+:root .solo-stage { --fg: #f6f4ef; --accent-ink: #c5baff; }
+:root #game:has(.solo-stage) { margin-inline: auto; }
+:root .solo-stage .solo-board { position: relative; }
+/* 全屏的「退出全屏」和别的游戏一样固定在最左边，其余按钮靠右。 */
+:root body.game-full #game #game-stage.solo-stage .stage-actions > .full-button { margin-right: auto; }

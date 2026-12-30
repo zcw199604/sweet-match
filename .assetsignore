@@ -10,6 +10,8 @@ node_modules
 /playwright-report
 /playwright.config.js
 /scripts
+/arcade-src
+/arcade/*.md
 /helloagents
 /monopoly-maps
 /package.json

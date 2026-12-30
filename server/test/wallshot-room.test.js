@@ -29,8 +29,8 @@ test('wallshot 房间：计时由服务端推进，躲的人的位置不发给�
   assert.equal(seenS.state.view.bullets, RULES.BULLETS, '躲藏阶段那一枪没算');
   // 狙击的人瞄准，躲的人只看到准星在哪一列
   shooter.send('action', { type: 'aim', x: 50, y: 60 });
-  await until(() => seenH.state.view.aim?.x === 50, { what: '躲的人看到红光' });
-  assert.equal(seenH.state.view.aim.y, undefined);
+  await until(() => seenH.state.view.aim?.x === 50, { what: '躲的人看到准星' });
+  assert.equal(seenH.state.view.aim.y, 60);
   // 照着头打（测试作弊：从躲的人那边读坐标）→ 爆头获胜
   shooter.send('action', { type: 'shoot', x: seenH.state.view.body.x, y: 106 });
   await until(() => seenS.state.result.over, { what: '爆头分出胜负' });

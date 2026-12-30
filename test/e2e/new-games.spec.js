@@ -12,6 +12,12 @@ async function open(page, id) {
   await expect(page.locator('#score-text')).not.toContainText('正在加载');
 }
 const kit = (page, fn, arg) => page.evaluate(([source, value]) => new Function('kit', 'arg', `return (${source})(kit, arg)`)(window.__arcade.kit, value), [fn.toString(), arg]);
+// arcade/ 里的新画面：题目可能在后台线程里出，开局还有一小段入场动画，都等完再点
+async function openSolo(page, id) {
+  await open(page, id);
+  await page.waitForFunction(() => window.__arcade.kit?.state);
+  await page.waitForTimeout(1200);
+}
 async function tapAt(page, point) { await page.mouse.click(point.x, point.y); }
 
 test('箭头消除: a free arrow slides away, a blocked one bounces and costs a life, and clearing the level submits it', async ({ page }) => {
@@ -34,17 +40,17 @@ test('箭头消除: a free arrow slides away, a blocked one bounces and costs a 
   await expect(page.locator('#score-text')).toContainText('第 2 关');
 });
 
-test('羊了个羊: a free tile flies into the slot, three of a kind clear, and the witness order wins the level', async ({ page }) => {
-  await open(page, 'sheep');
+test('叠叠消: a free tile flies into the slot, three of a kind clear, and the witness order wins the level', async ({ page }) => {
+  await openSolo(page, 'sheep');
   const first = await kit(page, (k) => k.state.witness[0]);
-  await tapAt(page, await kit(page, (k, id) => k.locate(id), first));
+  await tapAt(page, await kit(page, (k, id) => k.locate('tile', id), first));
   await expect.poll(() => kit(page, (k, id) => k.state.tiles[id].where, first)).not.toBe('board');
   await page.locator('[data-kit-action="hint"]').click();
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
   await kit(page, (k) => { for (const id of k.state.witness) if (k.state.tiles[id].where === 'board') k.tap(id); });
-  await expect(page.locator('.kit-card')).toContainText('第 1 关通过');
+  await expect(page.locator('.solo-result')).toContainText('野餐开动');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'sheep', value: 1 });
-  await page.locator('.kit-again').click();
+  await page.locator('.solo-primary').click();
   await expect(page.locator('#score-text')).toContainText('第 2 关');
   // 进度留在本机：回到大厅再进来还是第 2 关
   await page.locator('#back-home').click();
@@ -53,7 +59,7 @@ test('羊了个羊: a free tile flies into the slot, three of a kind clear, and 
 });
 
 test('数织: a tap fills a cell, dragging fills a row, undo takes it back, and solving posts the time to the level board', async ({ page }) => {
-  await open(page, 'nonogram');
+  await openSolo(page, 'nonogram');
   expect(await kit(page, (k) => k.board)).toBe('nonogram-easy');
   await tapAt(page, await kit(page, (k) => k.locate(0)));
   expect(await kit(page, (k) => k.state.marks[0])).toBe(1);
@@ -66,16 +72,17 @@ test('数织: a tap fills a cell, dragging fills a row, undo takes it back, and 
   expect(await kit(page, (k) => k.state.marks[0])).toBe(0);
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
   await kit(page, (k) => k.solve());
-  await expect(page.locator('.kit-card')).toContainText('画出来了');
+  await expect(page.locator('.solo-result')).toContainText('拼好啦');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'nonogram-easy' });
-  await page.locator('.kit-again', { hasText: '再来一题' }).click();
+  await page.locator('.solo-primary').click();
   await page.locator('[data-kit-action="level"]').click();
   await expect(page.locator('[data-kit-action="level"]')).toContainText('普通');
+  await page.waitForFunction(() => window.__arcade.kit?.state);
   expect(await kit(page, (k) => k.state.size)).toBe(10);
 });
 
 test('麻将连连看: tapping two linkable tiles removes them, props count down, and clearing the table wins', async ({ page }) => {
-  await open(page, 'mahjong');
+  await openSolo(page, 'mahjong');
   const before = await kit(page, (k) => k.state.grid.flat().filter((v) => v >= 0).length);
   const [a, b] = await kit(page, (k) => k.pair());
   await tapAt(page, await kit(page, (k, p) => k.locate(p.r, p.c), a));
@@ -87,44 +94,43 @@ test('麻将连连看: tapping two linkable tiles removes them, props count down
   expect(await kit(page, (k) => k.state.shuffles)).toBe(2);
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
   await kit(page, (k) => { for (let p = k.pair(); p; p = k.pair()) { k.choose(p[0].r, p[0].c); k.choose(p[1].r, p[1].c); } });
-  await expect(page.locator('.kit-card')).toContainText('第 1 关清空');
+  await expect(page.locator('.solo-result')).toContainText('第 1 关 · 清台');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'mahjong', value: 1 });
 });
 
 test('麻将连连看: move mode names its direction, keeps its own progress, and posts to its own board', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page, 'mahjong');
+  await openSolo(page, 'mahjong');
   expect(await kit(page, (k) => k.playMode)).toBe('classic');
   await tapAt(page, await kit(page, (k) => k.locateSwitch('move')));
   expect(await kit(page, (k) => [k.playMode, k.board, k.state.gravity])).toEqual(['move', 'mahjong-move', 'down']);
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
   await kit(page, (k) => { for (let p = k.pair(); p; p = k.pair()) { k.choose(p[0].r, p[0].c); k.choose(p[1].r, p[1].c); } });
-  await expect(page.locator('.kit-card')).toContainText('第 1 关清空');
+  await expect(page.locator('.solo-result')).toContainText('第 1 关 · 清台');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'mahjong-move', value: 1 });
   // 切回经典，两边进度各记各的
-  await page.locator('.kit-card button', { hasText: '下一关' }).click();
+  await page.locator('.solo-primary').click();
   await tapAt(page, await kit(page, (k) => k.locateSwitch('classic')));
   expect(await kit(page, (k) => [k.playMode, k.state.level, k.state.gravity])).toEqual(['classic', 1, 'none']);
 });
 
-test('纸牌接龙: tapping the waste ace sends it home, the rest auto-collects, the time is posted, and 抽三张 turns three', async ({ page }) => {
-  await open(page, 'solitaire');
-  // 只差黑桃：A♠ 在翻牌区，K♠…2♠ 摞在第一列（2♠ 在最上面），其余三种花色已经收齐
-  await kit(page, (k) => {
-    const c = (rank, suit) => ({ rank, suit, up: true });
-    const full = (suit) => Array.from({ length: 13 }, (_, i) => c(i + 1, suit));
-    k.load({ draw: 1, seed: 1, stock: [], waste: [c(1, 0)], foundations: [[], full(1), full(2), full(3)], tableau: [Array.from({ length: 12 }, (_, i) => c(13 - i, 0)), [], [], [], [], [], []], moves: 0, history: [], recycles: 0 });
-  });
+test('纸牌接龙: tapping a king sends it home, 自动收牌 collects the rest, the time is posted, and 抽三张 turns three', async ({ page }) => {
+  await openSolo(page, 'solitaire');
+  // 四种花色都收到 Q，K 摆在前四列：点一张 K 它自己回收牌区，再按「自动」收完剩下的
+  await kit(page, (k) => { k.prepareFinish(); });
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
-  await tapAt(page, await kit(page, (k) => k.locate(1)));
-  await expect(page.locator('.kit-card')).toContainText('全部收齐', { timeout: 8000 });
+  await tapAt(page, await kit(page, (k) => k.locate(13)));   // ♠K
+  await expect.poll(() => kit(page, (k) => k.state.foundations[0].length)).toBe(13);
+  await tapAt(page, await kit(page, (k) => k.locate('auto')));
+  await expect(page.locator('.solo-result')).toContainText('满堂彩', { timeout: 8000 });
   expect((await posted).postDataJSON()).toMatchObject({ board: 'solitaire-1' });
-  await page.locator('.kit-again').click();
+  await page.locator('.solo-primary').click();
   await expect(page.locator('[data-kit-action="mode"]')).toHaveText('抽一张');
   await page.locator('[data-kit-action="mode"]').click();
   await expect(page.locator('[data-kit-action="mode"]')).toHaveText('抽三张');
-  await kit(page, (k) => k.draw());
-  expect(await kit(page, (k) => k.state.waste.length)).toBe(3);
+  await page.waitForTimeout(1200);
+  await tapAt(page, await kit(page, (k) => k.locate('stock')));
+  await expect.poll(() => kit(page, (k) => k.state.waste.length)).toBe(3);
   expect(await kit(page, (k) => k.board)).toBe('solitaire-3');
 });
 
@@ -257,22 +263,25 @@ test('围棋: a tap places a stone and the computer answers; two passes in 双�
 
 
 test('华容道: dragging a block costs one move, undo takes it back, and clearing posts the level', async ({ page }) => {
-  await open(page, 'klotski');
-  const move = await kit(page, (k) => k.legal()[0]);
+  await openSolo(page, 'klotski');
+  const move = await page.evaluate(async () => {
+    const { canMove } = await import('/klotski-core.js'), { state } = window.__arcade.kit;
+    for (let id = 0; id < state.blocks.length; id++) for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (canMove(state, id, dr, dc)) return { id, dr, dc };
+  });
   const p = await kit(page, (k, id) => k.locate(id), move.id);
-  const cell = await kit(page, (k) => k.cell);
+  const cell = await kit(page, (k) => k.view.cellCss);
   await page.mouse.move(p.x, p.y);
   await page.mouse.down();
   await page.mouse.move(p.x + move.dc * cell, p.y + move.dr * cell, { steps: 10 });
   await page.mouse.up();
-  expect(await kit(page, (k) => k.state.moves)).toBe(1);
+  await expect.poll(() => kit(page, (k) => k.state.moves)).toBe(1);
   await page.locator('[data-kit-action="undo"]').click();
-  expect(await kit(page, (k) => k.state.moves)).toBe(0);
+  await expect.poll(() => kit(page, (k) => k.state.moves)).toBe(0);
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
-  await kit(page, (k) => k.winNow());
-  await expect(page.locator('.kit-card')).toContainText('第 1 关完成');
+  await kit(page, (k) => { k.finish(); });
+  await expect(page.locator('.solo-result')).toContainText('已完成 1 / 39 关');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'klotski', value: 1 });
-  await page.locator('.kit-again').click();
+  await page.locator('.solo-primary').click();
   await expect(page.locator('#score-text')).toContainText('第 2 关');
 });
 
@@ -340,7 +349,7 @@ test('泡泡龙: aiming and shooting sticks a bubble, swap changes the next ball
 });
 
 test('数独鸭: double-tap drops or lifts a duck in one step, taps cycle cross → duck → empty, long-press drops a duck, dragging crosses a row, undo, solving posts the time, and canvas buttons work', async ({ page }) => {
-  await open(page, 'duck');
+  await openSolo(page, 'duck');
   expect(await kit(page, (k) => k.board)).toBe('duck-easy');
   expect(await kit(page, (k) => k.state.size)).toBe(6);
   // 双击：直接放鸭，算一次操作；再双击这只鸭是拿走它（不会变成 ✕）
@@ -379,43 +388,38 @@ test('数独鸭: double-tap drops or lifts a duck in one step, taps cycle cross 
   const a = await kit(page, (k) => k.locate(12)), b = await kit(page, (k) => k.locate(17));
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up();
   expect(await kit(page, (k) => k.state.marks.slice(12, 18))).toEqual([1, 1, 1, 1, 1, 1]);
-  // 点和拖都出了声：放鸭、打叉
-  expect(await kit(page, (k) => k.sounds)).toEqual(expect.arrayContaining(['cross', 'place']));
   await kit(page, (k) => k.undo());
   expect(await kit(page, (k) => k.state.marks.slice(12, 18))).toEqual([0, 0, 0, 0, 0, 0]);
   await kit(page, (k) => k.undo());
   expect(await kit(page, (k) => k.state.marks[0])).toBe(1);
   const posted = page.waitForRequest((r) => r.url().includes('/api/scores') && r.method() === 'POST');
   await kit(page, (k) => k.solve());
-  await expect(page.locator('.kit-card')).toContainText('鸭鸭全部就位');
+  await expect(page.locator('.solo-result')).toContainText('各就各位');
   expect((await posted).postDataJSON()).toMatchObject({ board: 'duck-easy' });
-  await page.locator('.kit-again', { hasText: '再来一题' }).click();
+  await page.locator('.solo-primary').click();
+  await page.waitForFunction(() => window.__arcade.kit?.state);
+  await page.waitForTimeout(1200);
   expect(await kit(page, (k) => k.state.marks.every((v) => v === 0))).toBe(true);
   await tapAt(page, await kit(page, (k) => k.locateButton('hint')));
   expect(await kit(page, (k) => k.state.hinted)).toBe(true);
   expect(await kit(page, (k) => k.state.marks.some((v) => v !== 0))).toBe(true);
-  await expect(page.locator('#score-text')).toContainText('用过提示');
-  expect(await kit(page, (k) => k.sounds)).toEqual(expect.arrayContaining(['win', 'deal', 'hint']));
-  // 静音：点右上角的小喇叭，之后不再出声，设置留在本机
-  expect(await kit(page, (k) => k.soundOn)).toBe(true);
-  await tapAt(page, await kit(page, (k) => k.locateSound()));
-  expect(await kit(page, (k) => k.soundOn)).toBe(false);
-  const heard = await kit(page, (k) => k.sounds.length);
-  await tapAt(page, await kit(page, (k) => k.locate(35)));
-  expect(await kit(page, (k) => k.sounds.length)).toBe(heard);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pao-duck')).sound)).toBe(false);
-  // 色弱模式开关、底部的撤销 / 清空按钮
-  await tapAt(page, await kit(page, (k) => k.locateButton('blind')));
-  expect(await kit(page, (k) => k.blind)).toBe(true);
+  // 静音开关在顶栏，设置留在本机
+  await expect(page.locator('[data-kit-action="toggleSound"]')).toHaveText('关音效');
+  await page.locator('[data-kit-action="toggleSound"]').click();
+  await expect(page.locator('[data-kit-action="toggleSound"]')).toHaveText('开音效');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pao-arcade-duck')).sound)).toBe(false);
+  // 底部的清空 / 撤销按钮
   await tapAt(page, await kit(page, (k) => k.locateButton('clear')));
   expect(await kit(page, (k) => k.state.marks.every((v) => v === 0))).toBe(true);
   await tapAt(page, await kit(page, (k) => k.locateButton('undo')));
   expect(await kit(page, (k) => k.state.marks.some((v) => v !== 0))).toBe(true);
-  // 换难度：顶栏按钮和画布里的标题都行
+  // 换难度
   await page.locator('[data-kit-action="level"]').click();
   await expect(page.locator('[data-kit-action="level"]')).toContainText('普通');
+  await page.waitForFunction(() => window.__arcade.kit?.state);
   expect(await kit(page, (k) => k.state.size)).toBe(8);
-  await tapAt(page, await kit(page, (k) => k.locateButton('title')));
+  await page.locator('[data-kit-action="level"]').click();
+  await page.waitForFunction(() => window.__arcade.kit?.state);
   expect(await kit(page, (k) => k.state.size)).toBe(10);
 });
 
@@ -428,7 +432,7 @@ for (const id of NEW_GAMES) {
     await open(page, id);
     if (page.viewportSize().width <= 800) await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     const fit = await page.evaluate(() => {
-      const canvas = document.querySelector('.kit-wrap .game-canvas').getBoundingClientRect();
+      const canvas = document.querySelector('.kit-wrap .game-canvas, .solo-board canvas').getBoundingClientRect();
       const buttons = [...document.querySelectorAll('.stage-actions button:not([hidden])')].map((b) => b.getBoundingClientRect());
       return {
         wide: document.documentElement.scrollWidth <= innerWidth + 1,
@@ -444,3 +448,51 @@ for (const id of NEW_GAMES) {
     expect(errors).toEqual([]);
   });
 }
+
+// 三款打包的 React 小游戏（arcade/apps/，源码 arcade-src/）：开得起来、能玩、手机上不横向撑出页面。
+test('手指训练、审核科、工位微练: each opens and starts, and 审核科 posts its score', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  await open(page, 'quicktap');
+  await page.getByRole('button', { name: '开始训练' }).click();
+  await expect(page.locator('.qt-board')).toBeVisible();
+  expect(await wide()).toBe(true);
+  await page.locator('#back-home').click();
+  await page.locator('.arcade-card[data-mode="officerun"]').click();
+  await expect(page.locator('#score-text')).toContainText('今日打卡');
+  await page.getByRole('button', { name: /勾脚/ }).first().click();
+  await expect(page.locator('#game-stage')).toContainText('勾脚');
+  expect(await wide()).toBe(true);
+  await page.locator('#back-home').click();
+  await page.locator('.arcade-card[data-mode="wordcheck"]').click();
+  await page.getByRole('button', { name: '上班打卡' }).click();
+  await expect(page.getByRole('button', { name: /清白放行/ })).toBeVisible();
+  expect(await wide()).toBe(true);
+  await page.locator('#back-home').click();
+  await expect(page.locator('#game-stage')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('五子棋: hot-seat five in a row celebrates the winner, and 重新开始 clears the board', async ({ page }) => {
+  await open(page, 'gomoku');
+  await page.locator('[data-action="mode"]').selectOption('local');
+  for (const at of [110, 125, 111, 126, 112, 127, 113, 128, 114]) await page.locator(`[data-cell="${at}"]`).click();
+  await expect(page.locator('#score-text')).toContainText('黑方获胜');
+  await expect(page.locator('.jade-win')).toHaveCount(5);
+  await expect(page.locator('.jade-victory-title')).toHaveText('五连珠');
+  await page.locator('#restart-game').click();
+  await expect(page.locator('.jade-grid .jade-stone')).toHaveCount(0);
+});
+
+test('换画面之前的本机存档接得上：叠叠消的关卡、合成西瓜的最好成绩', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pao-sheep', JSON.stringify({ level: 7, best: 6 }));
+    localStorage.setItem('pao-suika-best', '4321');
+  });
+  await openSolo(page, 'sheep');
+  await expect(page.locator('#score-text')).toContainText('第 7 关');
+  await page.locator('#back-home').click();
+  await page.locator('.arcade-card[data-mode="suika"]').click();
+  await expect(page.locator('#score-text')).toContainText('4321');
+});

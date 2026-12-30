@@ -1,10 +1,8 @@
-import * as gomoku from './gomoku-core.js';
 import * as reversi from './reversi-core.js';
 import * as draughts from './draughts-core.js';
 import * as jungle from './jungle-core.js';
 
 const configs = {
-  gomoku: { core: gomoku, title:'五子棋', rows:15, cols:15, sides:['黑方','白方'], note:'点交叉点落子 · 五连获胜', rules:'15×15 自由五子棋，黑方先行；横、竖、两条斜线连续五枚或更多同色子获胜。无禁手，满盘无五连为和棋。' },
   reversi: { core: reversi, title:'黑白棋', rows:8, cols:8, sides:['黑方','白方'], note:'亮点可落子 · 夹住对方棋子就能翻面', rules:'黑方先行，落子必须在至少一个方向夹住对方连续棋子，八个方向同时翻面。无合法落点自动跳过；双方均不能落子时，棋子多的一方获胜，数量相同为和棋。' },
   draughts: { core: draughts, title:'国际跳棋', rows:10, cols:10, sides:['白方','黑方'], note:'点棋子，再点亮点 · 连吃时逐格选路线', rules:'10×10 国际跳棋，每方 20 子，白方先行。兵向前斜走一格，可向前或向后吃子；王沿对角线远行。有吃必吃，并须选择吃子数量最多的路线；连吃途中逐格点选亮点，完成整条路线后才结束回合。兵在回合结束停于对方底线升王。无子或无合法走法判负，三次重复局面或连续 25 回合仅王移动且无吃子为和棋；特殊残局限步暂未实现。' },
   jungle: { core: jungle, title:'斗兽棋', rows:9, cols:7, sides:['红方','蓝方'], note:'点动物，再点亮点 · 进入敌方兽穴获胜', rules:'象 > 狮 > 虎 > 豹 > 狼 > 狗 > 猫 > 鼠；大吃小、同级可吃，陆地鼠可吃象，象不能吃鼠。只有鼠能下河，水陆之间不能吃子；狮虎可以跳河，航线上任意鼠都会阻挡。进敌方陷阱的动物力量为零，不能进己方兽穴；进入敌穴或对手无棋可走即获胜，三次重复局面和棋。' }
@@ -43,7 +41,7 @@ function mountBoard(id, wrap, {onHud=()=>{}, online=null}={}) {
   }
   function render() {
     if(!alive)return;
-    const moves=available(),targets=new Set(id==='gomoku'?[]:id==='reversi'?moves.map(m=>m.to):selected===null?[]:moves.map(m=>m.path?m.path[route.length]:m.to));
+    const moves=available(),targets=new Set(id==='reversi'?moves.map(m=>m.to):selected===null?[]:moves.map(m=>m.path?m.path[route.length]:m.to));
     const movable=new Set(core.legalMoves(state).map(m=>m.from));
     const preview=state.board.slice(),captured=new Set();
     if(route.length) {
@@ -90,7 +88,7 @@ function mountBoard(id, wrap, {onHud=()=>{}, online=null}={}) {
   }
   function click(at) {
     if(blocked())return;
-    if(id==='gomoku'||id==='reversi')return play({to:at});
+    if(id==='reversi')return play({to:at});
     if(selected!==null) {
       const candidates=available().filter(m=>(m.path?m.path[route.length]:m.to)===at);
       if(candidates.length) {
@@ -119,7 +117,6 @@ function mountBoard(id, wrap, {onHud=()=>{}, online=null}={}) {
   render();
   return {restart:reset,destroy(){alive=false;off?.();clear();root.remove();},get state(){return state;}};
 }
-export const mountGomoku=(wrap,options)=>mountBoard('gomoku',wrap,options);
 export const mountReversi=(wrap,options)=>mountBoard('reversi',wrap,options);
 export const mountDraughts=(wrap,options)=>mountBoard('draughts',wrap,options);
 export const mountJungle=(wrap,options)=>mountBoard('jungle',wrap,options);

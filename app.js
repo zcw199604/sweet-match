@@ -1,4 +1,5 @@
 import { act, beatPhase, BLAST, blastCellAt, blastCellCentre, blastHasValidPlacement, blastMultiplier, blastPreviewLines, blastSnap, canPlace, cellAt, cellCentre, createGame, hexOffset, HEIGHT, MODES, pieceCentre, POP2, POP3, pop3Clock, pop3Multiplier, pop3Speed, pop3Stage, pop3Width, SURGE, surgeStage, tickGame, WIDTH } from './game-core.js';
+import { loadApp } from './arcade/apps.js';
 import {
   drawBall, drawBlastBackdrop, drawBlastBeam, drawBlastBoard, drawBlastCallout, drawBlastGhost, drawBlastLineHint, drawBlastShatter,
   drawBlastSlot, drawBlastTile, drawBlock, drawBelt, drawBurst,
@@ -39,14 +40,14 @@ const MODE_META = {
   park: { label: 'ARCADE 07', title: '挪车接客', help: '点一辆车让它沿车顶的箭头开出去：前面没有挡路的车才开得动。开出来的车停进上方五个车位，候车区排在最前面的乘客会上同色的车，坐满就开走。车位停满、前面的乘客又找不到自己的车就输了，先看队伍里谁在前面，再决定挪哪辆。一共 30 关，点「提示」会让一辆不会死局的车闪一下。' },
   pour: { label: 'ARCADE 08', title: '倒水排序', help: '点一个瓶子再点另一个，把它顶上那一段同色的水倒过去：目标瓶要么是空的，要么顶上是同样的颜色，还得有空位。一瓶倒满同一种颜色就会封口收进上方的收集架，全部收集完过关。倒不动时用下面的道具：回退一步、加一个空瓶、打乱重排、提示一步；这些每关次数有限，用得越少星级越高，步数不超过「最少步数」是三星。一共 50 关，越往后颜色越多、空瓶越少；进度会保存在这台设备上。' },
   g2048: { label: 'ARCADE 09', title: '2048', help: '滑动屏幕（或按方向键 / WASD），所有方块一起朝那个方向滑，两个相同数字撞上就合成一个、分数加上新数字。每滑一次，空位里会冒出一个 2 或 4。合出 2048 就算通关，之后还能接着往上合；方块塞满、又没有能合的就结束。每局有 3 次「撤销」（也可以按 Z）；没打完的一局会存在这台设备上，分数在结束或重新开始时提交榜单。右上角「主题」可在糖果、经典、霓虹之间切换，霓虹主题合成时有特效。' },
-  suika: { label: 'ARCADE 15', title: '合成大西瓜', help: '按住画面左右拖动瞄准（电脑上鼠标移动、点击落下，或用 ←→ 和空格），松手把水果丢进玻璃缸。两个一样的水果碰在一起会合成大一级的水果，从樱桃一路合到西瓜；两个西瓜碰到一起会一起消失。合成越大分越高，几次合成接连发生还有连击加分。水果堆过红色虚线并停留两秒就结束，所以别让它们堆得太高，也别忘了看右上角的「下一个」。没打完的一局会存在这台设备上。' },
+  suika: { label: 'ARCADE 15', title: '合成西瓜', help: '按住画面左右拖动瞄准（电脑上鼠标移动、点击落下，或用 ←→ 和空格），松手把水果丢进玻璃缸。两个一样的水果碰在一起会合成大一级的水果，从樱桃一路合到西瓜；两个西瓜碰到一起会一起消失。合成越大分越高，几次合成接连发生还有连击加分。水果堆过红色虚线并停留两秒就结束，所以别让它们堆得太高，也别忘了看右上角的「下一个」。没打完的一局会存在这台设备上。' },
   skychef: { label: 'ARCADE 22', title: '空中大厨', help: '点乘客头上的订单气泡，厨师就会推着餐车走过去把他要的菜递上；点下面厨房里的设备，厨师会先走回厨房再操作。果汁机、甜品柜点一下就装上餐车；咖啡机、烤面包机、汤锅、烤箱点一下开始做（每台两格），做好后再点一下装车，热菜做好后放太久会糊，糊了要再点一下倒掉。餐车只能放 4 份菜，点餐车上的菜可以扔掉。每次点击都会排进待办，最多 5 件，厨师按顺序去做，所以先想好路线。乘客等得越久耐心条越短，耐心用完就不要了；送得快还有小费。所有订单处理完飞机落地，金币达到第一颗星的目标才算过关。一共 5 条航线 30 关，每条航线多一道菜；电脑上可以按 1～6 操作对应的设备。每关开始前可以点「升级厨房」，用赚到的金币加宽餐车、换跑鞋、换座椅、升级设备（做得更快、多一格）和食材（卖得更贵）；没过关的那趟金币也进钱包。钱包和升级只在这一轮有效，「重新开始」会清空；榜单只算过关赚到的金币，花掉不扣。每次起飞耗 10 格燃油，油箱 50 格，每分钟自动回 1 格（关掉游戏也会回），三星过关奖励 5 格，也可以在升级厨房里用 150 金币加 10 格；燃油存在这台设备上，重新开始不会加满。气泡里带绿点的菜餐车上已经有了，厨房设备上的「缺 N」是客人还差几份。进度保存在这台设备上。' },
   tetris: { label: 'ARCADE 21', title: '俄罗斯方块', help: '左右键（或 A / D）移动，↑（或 W / X）顺时针旋转，Z 逆时针旋转，↓ 软降，空格直接落到底，C 或 Shift 把当前方块暂存起来（每块限一次），P 或 Esc 暂停；手机可以直接在场地上操作：左右拖动移动（跟着手指走）、轻点旋转、往下拖住软降、快速下划直接落底、上划暂存；也可以用画面下面的六个按钮，点左边的「暂存」框也能暂存。方块按 7 个一包随机发，旋转遇到墙或方块会按标准规则踢开；落地后还能滑动一会儿才锁定。一次消 1～4 行得分递增，T-Spin、连续消除（连击）、背靠背的四消或 T-Spin 都有额外分，清空整个场地还有大奖励。简单、普通、困难各有自己的速度、升级节奏、预览数量和榜单：困难从第 8 级开始、不显示落点虚影、只预览一块。没打完的一局会存在这台设备上，每档各存一份。' },
   sudoku: { label: 'ARCADE 10', title: '数独', help: '每行、每列、每个 3×3 宫都要填进 1～9，且不能重复。点一格再点下面的数字填入；填错会亮红并扣一次机会，错满 3 次本局失败。打开「笔记」可以在格子里记候选数，填对一个数时同行同列同宫的候选会自动划掉。点「提示」会直接填出一格，但用了提示的局不计入榜单；其余按用时排名。简单、普通、困难各有自己的榜单和各自没做完的题，题目都保证只有唯一解：简单和普通光靠「只剩一个可能」就能推完，困难需要更多技巧。电脑上可以用 1～9、方向键、Backspace、N、Z、H。' },
   soulforge: { label: 'EXTRA · 第三方', title: 'SOULFORGE 灵魂锻炉', help: '第三方像素冒险游戏，嵌入自作者的站点 soulforge.glasden.top，本站不保存它的进度。存档在这台设备的浏览器里，和直接打开原站玩的存档是分开的两份，可以用游戏里的「导入存档」迁移。电脑上用键盘玩，先点一下游戏画面；手机只能横屏玩，可以点游戏里的「全屏并横屏」。' },
   achroma: { label: 'EXTRA · 第三方', title: 'Achroma', help: '第三方像素动作游戏，嵌入自作者的站点 game.unsnow.online，本站不保存它的进度。嵌在这里时不能登录（linux.do 登录页不允许被嵌入），要上传成绩、看自己的记录请点「在原站打开」。电脑上用键盘玩，先点一下游戏画面；手机横屏玩更舒服。' },
   arrows: { label: 'ARCADE 23', title: '箭头消除', help: '点一条箭头，它会像贪吃蛇一样沿箭头方向一路往前走：头前面一直到边上都没有别的线段，就整条滑出去消掉；半路撞上别的线段会弹回原位，扣一次机会。三次机会用完本关失败，原样重试。先找头前面没有东西挡着的箭头，一条条拆开，全部清空就过关。每关都一定有解，零失误三星；点「提示」会让一条现在就能走的箭头闪一下。关卡越往后点阵越大、线段越长越绕，进度保存在这台设备上，榜单记录通过的最高关卡。' },
-  sheep: { label: 'ARCADE 34', title: '羊了个羊', help: '桌上的图案牌一层压一层，只有上面没被压住的（亮着的）才能点。点到的牌会进下方的 7 格槽，槽里凑齐三张同样的就消掉；7 格塞满就输。底下两摞是盲牌，只露出最上面一张。三个道具每关各能用一次：「移出」把槽里前三张挪到槽上面一排，之后可以再点回来；「撤回」把上一张放回原处；「洗牌」把桌上剩下的牌重新分配图案。槽满时也可以用移出或撤回接着玩。每关都按一个合法顺序发牌，保证有解；第 1 关是热身，之后图案越来越多、层越来越厚。进度保存在这台设备上，榜单记录通过的最高关卡。' },
+  sheep: { label: 'ARCADE 34', title: '叠叠消', help: '桌上的图案牌一层压一层，只有上面没被压住的（亮着的）才能点。点到的牌会进下方的 7 格槽，槽里凑齐三张同样的就消掉；7 格塞满就输。底下两摞是盲牌，只露出最上面一张。三个道具每关各能用一次：「移出」把槽里前三张挪到槽上面一排，之后可以再点回来；「撤回」把上一张放回原处；「洗牌」把桌上剩下的牌重新分配图案。槽满时也可以用移出或撤回接着玩。每关都按一个合法顺序发牌，保证有解；第 1 关是热身，之后图案越来越多、层越来越厚。进度保存在这台设备上，榜单记录通过的最高关卡。' },
   nonogram: { label: 'ARCADE 29', title: '数织', help: '左边和上边的数字，是这一行（列）里连续涂黑的格子有几段、每段多长，按顺序排；段和段之间至少隔一格。照着数字推理，把整张图涂出来。点格子涂黑，再点一次擦掉；切到「打叉」可以把肯定不涂的格子标出来（电脑上右键也是打叉）。按住拖动能一次涂一排。一行的数字对上了会变暗。「撤销」退回上一步，「提示」直接改对或涂上一格，但用了提示的题不计入榜单。简单 5×5、普通 10×10、困难 15×15，题目保证只靠逐行推理就能解出唯一的图；每个难度各存一份没做完的题，榜单按用时排名。' },
   mahjong: { label: 'ARCADE 28', title: '麻将连连看', help: '点两张一样的麻将牌：如果能用一条最多拐两个弯的线把它们连起来（线只能走空位，可以绕到牌阵外面一圈），两张就一起消掉。时间条走完前把牌消光就过关，剩下的时间换成奖励分；3 秒内接着消算连击，加分更多。时间条下面可以切到「移动模式」：每关消掉之后牌会往一个方向挤过去（下、左、上、右轮换），方向标在那一行右边，牌桌那一边也会亮起来。两种玩法的进度和榜单分开记。没有能连的牌时会自动洗牌；每关还有 3 次「提示」和 3 次「洗牌」。进度保存在这台设备上，榜单记录通过的最高关卡。' },
   solitaire: { label: 'ARCADE 30', title: '纸牌接龙', help: '经典的 Klondike 接龙。下面七列牌桌按「红黑交替、点数递减」接起来，可以把一整串明牌一起挪；空列只能放 K。上面右边四个收牌区按花色从 A 收到 K，四叠收齐就赢。左上角是牌堆，点它翻牌（抽一张或抽三张，翻完可以无限次重来）。点一张牌会自动挪到最合适的地方，也可以按住拖到想放的那一列；挪走后露出的暗牌会自动翻开。牌堆和翻牌区都用完、牌桌全是明牌时，剩下的会自动收完。「撤销」退回上一步，「提示」会点亮一步可走的牌；不是每一局都有解，走不动了就换一局。抽一张和抽三张各有一份按用时排名的榜单，没打完的一局会存在这台设备上。' },
@@ -61,8 +62,11 @@ const MODE_META = {
   snake: { label: 'ARCADE 37', title: '贪吃蛇', help: '网格上蛇一直往前爬，滑一下屏幕（或方向键 / WASD）转向，吃到果子就变长，长到这一关要求的长度就过关。撞到边、障碍墙或者自己的身体会少一条命，三条命用完本关重来。第 7 关起出现障碍墙，第 21 关起边缘会穿到另一边。每关的棋盘、障碍和速度都随关卡变化：棋盘从 12×12 长到 20×20，速度从每秒约 6 格加到 12 格。进度保存在这台设备上，榜单记录通过的最高关卡。' },
   breakout: { label: 'ARCADE 38', title: '打砖块', help: '左右滑动（或按 ← → / A D）移动挡板，点一下发球，球在墙之间弹、把砖打掉。砖上的数字是它要打几下，越硬的颜色越深；全部打光就过关。一共 12 关，越往后砖越硬、球越快。掉下来的道具接住能加宽挡板，或者把球分成三个。球掉出画面少一条命，三条命用完本局结束；每过一关多送一条命（最多三条），分数一直累加。榜单按一局的总分排名。' },
   bubble: { label: 'ARCADE 39', title: '泡泡龙', help: '拖动瞄准、松手发射，彩球碰到墙上或别的球就粘住；三个以上同色连在一起会一起爆开，挂在上面的球也会掉下来。打空了才会把顶上压下来一排新的球（打中就不压），压到底就输。右边的球是下一颗，点它可以和手里这颗交换。每关颜色和行数都更多，一共 24 关；开局按一组至少三个发色，保证每个颜色都清得掉。进度保存在这台设备上，榜单记录通过的最高关卡。' },
+  quicktap: { label: 'ARCADE 43', title: '手指灵敏度训练器', help: '30 秒内点击同色方块连成串，连得越长分越高；彩虹方块接任意颜色，别点到老板。最后 5 秒双倍得分。榜单记录单轮最高分。' },
+  wordcheck: { label: 'ARCADE 44', title: '防误伤审核科', help: '你是审核科的新员工：一局审 10 份文件，句子里如果藏着跨词拼出来的违禁词，就把那几个字选出来再盖章拦截；清白的句子直接放行。误伤和漏放都会扣忠诚度，连对有加分，看得越快分越高。榜单记录单局最高分。' },
+  officerun: { label: 'ARCADE 45', title: '工位微练', help: '坐在工位上就能做的四项跟练：提肛、勾脚、颈椎舒缓、YTWL 开肩，跟着节拍和画面提示来，每项几分钟。空格开始或暂停，M 静音。打卡记录存在这台设备上；疲劳或不舒服就停下。' },
   duck: { label: 'ARCADE 40', title: '数独鸭', help: '棋盘切成好几块颜色，要放的鸭子数和边长一样多：每一行、每一列、每一种颜色都恰好放一只鸭，而且两只鸭不能挨着，上下左右和斜对角都不行。点一下格子打 ✕（标记这里肯定没有鸭），再点一下放鸭，第三下清空；长按一格直接放鸭或拿走（手机上会轻震一下，电脑上右键也行）；按住拖动能一路打 ✕，从 ✕ 上开始拖就是一路擦掉。下面四个按钮：撤销、清空、提示（先纠正放错的地方，否则推出下一步并说明理由，用了提示的题不计入榜单）、自动✕（打开时，已经放下的鸭看得到的格子自动点上小点）。左上角是色弱模式，每种颜色多一个形状符号；右上角的小喇叭可以静音；点标题换难度。简单 6×6、普通 8×8、困难 10×10，题目随机生成，保证只有一个答案、不用猜就能推出来；每个难度各存一份没做完的题，榜单按用时排名。' },
-  wallshot: { label: 'ARCADE 41', title: '隔墙狙击', help: '两个木头人轮流：一个躲在墙后，一个隔着墙打。每回合先给躲的人 5 秒藏好，然后狙击的人有 12 秒、3 发子弹。子弹能打穿墙，没打中也会在墙上留个洞，透过洞（和窗口）就能看见后面的人，所以墙上的洞越打越多、越来越难躲。打中身体扣 30 血、打中手脚扣 10 血，打中就立刻换边；爆头直接获胜；三枪都没中或者时间到也换边。躲的人能看到一道红光，知道准星在哪一列，但不知道是瞄头还是瞄脚：站着跑得快但目标大，蹲下能躲过站姿的爆头线，趴下最安全但爬得慢，换姿势有一点冷却。狙击的人：躲藏阶段整面墙都看得见，开枪阶段只剩瞄准镜里一小块；手机上按住左下的区域（或者墙上）拖动移动准星，点「开火」，电脑上鼠标瞄准、点一下开火。钢板打不穿，竹篱笆和旧仓库本来就有小洞和窗户。20 回合打完还没分出胜负就比剩下的血。可以对电脑（三档难度，顶栏切换），也可以在「联机对战」里开房间和朋友打，命中由服务器判定。' },
+  wallshot: { label: 'ARCADE 41', title: '隔墙狙击', help: '两个木头人轮流：一个躲在墙后，一个隔着墙打。躲的人先有 5 秒藏好，狙击的人再用 12 秒打 3 枪。子弹能打穿墙，打空也会留个洞，透过洞和窗口能看见后面的人；钢板打不穿。打中身体 −30、手脚 −10 并立刻换边，爆头直接获胜。躲的人看得见对方的准星和它刚才移动的轨迹，看准了再跑；六种姿势越难打中走得越慢，换姿势有一点冷却。躲藏时从窗口和破洞后面经过会被看见。20 回合没分出胜负就比剩下的血。电脑上：狙击用鼠标瞄准、点击开火；躲藏用 ←→ 移动、1～6 换姿势。' },
   petcat: { label: 'ARCADE 42', title: '猫撫でシミュレーター', help: '一只猫趴在亚麻垫上晒太阳，指针（或手指）在它背上来回划就是摸它：毛会被压出痕迹，手会跟着走，摸到尾巴会甩一下。底下一排是 13 种毛色，点一个就换一只——银虎斑是拿橘虎斑的贴图现场算出来的，没有单独的画。右边「调整体格」可以改猫的大小和身宽；喇叭打开是咕噜声；月亮按钮切浅色/深色；最右边是全屏，手机上会横过来。键盘：空格摸背，T 摸尾巴，Esc 退出全屏。' },
   klotski: { label: 'ARCADE 36', title: '华容道', help: '4×5 的棋盘上挤着曹操、四位将军和四个小卒，每次只能把一块棋滑进相邻的空格（按住棋块拖动，横竖都能走，斜着不行）。把 2×2 的曹操挪到棋盘最下方正中的出口就过关，一共 39 关，按最少步数从少到多排。每拖动一次算一步，松手才计数；步数不超过盘面上标的最少步数就是三星，多三成以内两星。卡住了点「撤销」退回上一步，或者重新开始。进程保存在这台设备上，榜单记录通过的最高关卡。' },
   goose: { label: 'ARCADE 05', title: '抓大鹅', help: '点碗里的物品把它放进下方 7 格暂存栏，凑齐 3 个同样的就会消除。经典模式清空整碗即通关；无尽模式限时 60 秒，每消一组加 2 秒，碗里快空了会自动补货。暂存栏塞满 7 个就失败；够不着底下的东西时点「晃一下」。' }
@@ -74,7 +78,7 @@ const CLASSIC_GAMES = {
   doudizhu: { load: () => import('./doudizhu.js'), mount: 'mountDoudizhu' },
   junqi: { load: () => import('./junqi.js'), mount: 'mountJunqi' },
   xiangqi: { load: () => import('./xiangqi.js'), mount: 'mountXiangqi' },
-  gomoku: { load: () => import('./board-games.js'), mount: 'mountGomoku' },
+  gomoku: { load: () => import('./arcade/gomoku.js'), mount: 'mountGomoku' },
   aeroplane: { load: () => import('./aeroplane.js'), mount: 'mountAeroplane' },
   reversi: { load: () => import('./board-games.js'), mount: 'mountReversi' },
   draughts: { load: () => import('./board-games.js'), mount: 'mountDraughts' },
@@ -82,13 +86,14 @@ const CLASSIC_GAMES = {
 };
 // ARCADE 23 起的新游戏：每款一个模块，mount(wrap, { onHud, onResult, onButtons, onBoard }) 返回 { restart, destroy, board?, …按钮动作 }。
 // buttons 是顶栏里「重新开始」之外的按钮（动作名 → 文字），点了就调模块上的同名方法，模块可以用 onButtons 改文字或藏起来（null）。
-// canvas：画布游戏放进 .canvas-wrap，否则放进 .classic-wrap；board：有全球榜单（榜单 id 由模块的 board 给出，默认是游戏 id）。
+// canvas：画布游戏放进 .canvas-wrap，否则放进 .classic-wrap；solo：arcade/ 里带插画场景的新画面，值是样式和存档用的名字（arcade/arcade.css）；
+// restart：「重新开始」按钮的文字；options：开局时额外传给游戏的参数；board：有全球榜单（榜单 id 由模块的 board 给出，默认是游戏 id）。
 const KIT_GAMES = {
   arrows: { load: () => import('./arrows.js'), mount: 'mountArrows', canvas: true, board: true, buttons: { hint: '提示' } },
-  sheep: { load: () => import('./sheep.js'), mount: 'mountSheep', canvas: true, board: true, buttons: { hint: '提示' } },
-  nonogram: { load: () => import('./nonogram.js'), mount: 'mountNonogram', canvas: true, board: true, buttons: { level: '换难度', hint: '提示' } },
-  mahjong: { load: () => import('./mahjong.js'), mount: 'mountMahjong', canvas: true, board: true, buttons: { hint: '提示', shuffle: '洗牌' } },
-  solitaire: { load: () => import('./solitaire.js'), mount: 'mountSolitaire', canvas: true, board: true, buttons: { mode: '换玩法' } },
+  sheep: { load: () => import('./arcade/tilematch.js'), mount: 'mountTilematch', solo: 'tilematch', board: true, buttons: { hint: '提示' } },
+  nonogram: { load: () => import('./arcade/nonogram.js'), mount: 'mountNonogram', solo: 'nonogram', board: true, restart: '换一题', buttons: { level: '难度', hint: '提示' } },
+  mahjong: { load: () => import('./arcade/mahjong.js'), mount: 'mountMahjong', solo: 'mahjong', board: true, buttons: { hint: '提示', shuffle: '洗牌' } },
+  solitaire: { load: () => import('./arcade/solitaire.js'), mount: 'mountSolitaire', solo: 'solitaire', board: true, restart: '新开一局', buttons: { mode: '玩法' } },
   hexsort: { load: () => import('./hexsort.js'), mount: 'mountHexsort', canvas: true, board: true },
   sokoban: { load: () => import('./sokoban.js'), mount: 'mountSokoban', canvas: true, board: true, buttons: { undo: '撤销' } },
   screw: { load: () => import('./screw.js'), mount: 'mountScrew', canvas: true, board: true, buttons: { hint: '提示' } },
@@ -97,17 +102,23 @@ const KIT_GAMES = {
   runfast: { load: () => import('./runfast.js'), mount: 'mountRunfast', canvas: true, seat: '人机' },
   tiaoqi: { load: () => import('./tiaoqi.js'), mount: 'mountTiaoqi', canvas: true, seat: '对弈', buttons: { mode: '换玩法', undo: '悔棋' } },
   weiqi: { load: () => import('./weiqi.js'), mount: 'mountWeiqi', canvas: true, seat: '对弈', buttons: { mode: '换玩法', level: '电脑难度' } },
-  klotski: { load: () => import('./klotski.js'), mount: 'mountKlotski', canvas: true, board: true, buttons: { undo: '撤销' } },
+  klotski: { load: () => import('./arcade/klotski.js'), mount: 'mountKlotski', solo: 'klotski', board: true, buttons: { undo: '撤销' } },
   snake: { load: () => import('./snake.js'), mount: 'mountSnake', canvas: true, board: true },
   breakout: { load: () => import('./breakout.js'), mount: 'mountBreakout', canvas: true, board: true },
   bubble: { load: () => import('./bubble.js'), mount: 'mountBubble', canvas: true, board: true },
-  duck: { load: () => import('./duck.js'), mount: 'mountDuck', canvas: true, board: true, buttons: { level: '换难度' } },
+  duck: { load: () => import('./arcade/duck.js'), mount: 'mountDuck', solo: 'duck', board: true, restart: '换一题', buttons: { toggleSound: '音效', level: '难度' } },
+  suika: { load: () => import('./arcade/suika.js'), mount: 'mountSuika', solo: 'suika', board: true },
+  // 三款 React 小游戏：源码在 arcade-src/，打包产物在 arcade/apps/
+  quicktap: { load: () => loadApp('quicktap'), mount: 'mountQuickTap', board: true, restart: '再来一轮' },
+  wordcheck: { load: () => loadApp('wordcheck'), mount: 'mountWordCheck', board: true },
+  officerun: { load: () => loadApp('officerun'), mount: 'mountOfficeRun', seat: '跟练', restart: '回到首页' },
+  sudoku: { load: () => import('./arcade/sudoku.js'), mount: 'mountSudoku', solo: 'sudoku', board: true, restart: '换一题', buttons: { setLevel: '难度' }, options: () => ({ level: getPref('sudokuLevel'), onLevel: (level) => setPref('sudokuLevel', level) }) },
   // 联机（ONLINE_GAMES 里有）的 kit 游戏：顶栏多一个「本地 / 联机对战」切换，联机时同一个 mount 收 online 参数。
   wallshot: { load: () => import('./wallshot.js'), mount: 'mountWallshot', canvas: true, seat: '对电脑', buttons: { level: '电脑：普通' } },
   // 摸猫模拟器：整站是原作者的成品，这里用 Shadow DOM 装进舞台（详情见 petcat/petcat.js），所以不需要 canvas-wrap。
   petcat: { load: () => import('./petcat/petcat.js'), mount: 'mountPetcat', canvas: false }
 };
-const SOLO_ONLY = ['blast', 'goose', 'quest', 'park', 'pour', 'g2048', 'suika', 'tetris', 'skychef', 'sudoku', ...Object.keys(CLASSIC_GAMES), ...Object.keys(EMBED_GAMES), ...Object.keys(KIT_GAMES)];
+const SOLO_ONLY = ['blast', 'goose', 'quest', 'park', 'pour', 'g2048', 'tetris', 'skychef', ...Object.keys(CLASSIC_GAMES), ...Object.keys(EMBED_GAMES), ...Object.keys(KIT_GAMES)];
 const PLAYER_HEX = ['#58d4de', '#ff9d5c'];
 const DRAG_GAIN = 1.25;
 const $ = (selector) => document.querySelector(selector);
@@ -148,20 +159,15 @@ let parkToken = 0;
 // 倒水排序 is one canvas (pour.js, loaded on first use); app.js only frames it.
 let pour = null;
 let pourToken = 0;
-// 2048, 合成大西瓜, 俄罗斯方块 and 数独 are one canvas each (g2048.js / suika.js / tetris.js / sudoku.js, loaded on first use); app.js only frames them.
+// 2048 and 俄罗斯方块 are one canvas each (g2048.js / tetris.js, loaded on first use); app.js only frames them.
 let g2048 = null;
 let g2048Token = 0;
-let suika = null;
-let suikaToken = 0;
 let tetris = null;
 let tetrisToken = 0;
 let tetrisLevel = 'normal';
 // 空中大厨 is one canvas too (skychef.js); app.js only frames it.
 let skychef = null;
 let skychefToken = 0;
-let sudoku = null;
-let sudokuToken = 0;
-let sudokuLevel = 'normal';
 let classic = null;
 let classicToken = 0;
 let kit = null;
@@ -348,7 +354,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 
 function showScreen(id) {
   if (id !== 'game') setGameFull(false);
-  if (id !== 'game') { stopGoose(); stopQuest(); stopPark(); stopPour(); stopG2048(); stopSuika(); stopTetris(); stopSkychef(); stopSudoku(); stopClassic(); stopKit(); clearModeTabs(); }
+  if (id !== 'game') { stopGoose(); stopQuest(); stopPark(); stopPour(); stopG2048(); stopTetris(); stopSkychef(); stopClassic(); stopKit(); clearModeTabs(); }
   $$('.screen').forEach((screen) => screen.classList.toggle('active', screen.id === id));
   document.body.classList.toggle('playing', id === 'game');
   // 离开游戏时把 body 上的模式标记清掉，否则首页的 [data-mode] 选择器会同时命中 body 和卡片。
@@ -605,12 +611,12 @@ function buildStageContent() {
   stopPark();
   stopPour();
   stopG2048();
-  stopSuika();
   stopTetris();
   stopSkychef();
-  stopSudoku();
   stopClassic();
   stopKit();
+  stage.classList.remove('solo-stage');
+  delete stage.dataset.soloGame;
   clearModeTabs();
   showLatency(stage, null);
   renderCoopLatency();
@@ -624,10 +630,8 @@ function buildStageContent() {
   if (mode === 'park') return buildParkStage(stage, meta);
   if (mode === 'pour') return buildPourStage(stage, meta);
   if (mode === 'g2048') return buildG2048Stage(stage, meta);
-  if (mode === 'suika') return buildSuikaStage(stage, meta);
   if (mode === 'tetris') return buildTetrisStage(stage, meta);
   if (mode === 'skychef') return buildSkychefStage(stage, meta);
-  if (mode === 'sudoku') return buildSudokuStage(stage, meta);
   // Only 泡噗2 is reskinned, so only that board gets the picker.
   const picker = mode === 'pop2' ? '<div class="theme-row" id="theme-row"></div>' : '';
   stage.innerHTML = `<div class="stage-top"><div><span id="seat-text"></span><strong id="score-text">0 分</strong></div><div class="stage-actions">${picker}<button id="restart-game">重新开始</button></div></div><div class="canvas-wrap${viewHeight() === HEIGHT ? '' : ' portrait'}" style="--h:${viewHeight()}"><canvas class="game-canvas" id="main-canvas" width="720" height="${viewHeight()}" tabindex="0" aria-label="${meta.title} 游戏画布"></canvas></div><div class="mobile-controls" id="mobile-controls"></div><p class="game-help">${stageHelp()}</p>`;
@@ -645,7 +649,7 @@ function startGame(nextMode) {
   mode = nextMode; activePlayer = lan.role === 'guest' ? 1 : 0;
   noteOpened(mode);
   // The 2D loop idles while state is null, which leaves the frame to goose.js.
-  if (['goose', 'quest', 'park', 'pour', 'g2048', 'suika', 'tetris', 'skychef', 'sudoku'].includes(mode) || CLASSIC_GAMES[mode] || EMBED_GAMES[mode] || KIT_GAMES[mode]) { state = null; buildStage(); showScreen('game'); return; }
+  if (['goose', 'quest', 'park', 'pour', 'g2048', 'tetris', 'skychef'].includes(mode) || CLASSIC_GAMES[mode] || EMBED_GAMES[mode] || KIT_GAMES[mode]) { state = null; buildStage(); showScreen('game'); return; }
   // Read the saved skin before the first frame draws.
   applyStoredTheme();
   state = lan.role === 'guest' ? null : newGame(); resetBlastView();
@@ -717,7 +721,8 @@ function stopKit() {
 async function buildKitStage(stage, meta) {
   const gameMode = mode, token = kitToken, config = KIT_GAMES[mode];
   const extra = Object.entries(config.buttons ?? {}).map(([key, label]) => `<button type="button" data-kit-action="${key}">${label}</button>`).join('');
-  stage.innerHTML = `<div class="stage-top"><div><span id="seat-text">${meta.label} · ${config.seat ?? '单人'}</span><strong id="score-text">正在加载……</strong></div><div class="stage-actions">${extra}<button id="restart-game">重新开始</button></div></div><div class="${config.canvas ? 'canvas-wrap' : 'classic-wrap'}"></div><p class="game-help">${meta.help}</p>`;
+  if (config.solo) { stage.classList.add('solo-stage'); stage.dataset.soloGame = config.solo; }
+  stage.innerHTML = `<div class="stage-top"><div><span id="seat-text">${meta.label} · ${config.seat ?? '单人'}</span><strong id="score-text">正在加载……</strong></div><div class="stage-actions">${extra}<button id="restart-game">${config.restart ?? '重新开始'}</button></div></div><div class="${config.solo ? 'canvas-wrap solo-board' : config.canvas ? 'canvas-wrap' : 'classic-wrap'}"></div><p class="game-help">${meta.help}</p>`;
   const wrap = stage.querySelector('.canvas-wrap, .classic-wrap'), hud = stage.querySelector('#score-text');
   stage.querySelectorAll('[data-kit-action]').forEach((node) => node.addEventListener('click', () => kit?.[node.dataset.kitAction]?.()));
   stage.querySelector('#restart-game').addEventListener('click', () => kit?.restart());
@@ -764,11 +769,12 @@ async function mountKitLocal(stage, wrap, hud, config, live) {
       node.hidden = label === null;
       if (label !== null) node.textContent = label;
     }
+    if (kit && config.solo) syncActivity();   // 换难度 / 换玩法会换榜单
   };
   try {
     const module = await config.load();
     if (!live()) return;
-    kit = module[config.mount](wrap, { onHud: (text) => { if (live()) hud.textContent = text; }, onResult: reportScore, onButtons, onBoard: () => { if (live()) syncActivity(); } });
+    kit = module[config.mount](wrap, { onHud: (text) => { if (live()) hud.textContent = text; }, onResult: reportScore, onButtons, onBoard: () => { if (live()) syncActivity(); }, ...config.options?.() });
   } catch (error) {
     if (!live()) return;
     console.error(error);
@@ -921,29 +927,6 @@ async function mountG2048View(wrap) {
     wrap.innerHTML = '<p class="quest-loading">游戏加载失败，请刷新页面重试。</p>';
   }
 }
-function stopSuika() {
-  suikaToken += 1;
-  suika?.destroy();
-  suika = null;
-}
-function buildSuikaStage(stage, meta) {
-  stage.innerHTML = `<div class="stage-top"><div><span id="seat-text">${meta.label} · 单人</span><strong id="score-text">正在加载……</strong></div><div class="stage-actions"><button id="restart-game">重新开始</button></div></div><div class="canvas-wrap suika-wrap"></div><p class="game-help">${meta.help}</p>`;
-  $('#restart-game').addEventListener('click', () => suika?.restart());
-  mountSuikaView(stage.querySelector('.suika-wrap'));
-}
-async function mountSuikaView(wrap) {
-  const token = suikaToken;
-  try {
-    const { mountSuika } = await import('./suika.js');
-    // The player left (or rebuilt the stage) while the module was loading.
-    if (token !== suikaToken) return;
-    suika = mountSuika(wrap, { onHud: (text) => { $('#score-text').textContent = text; }, onResult: reportScore });
-  } catch (error) {
-    if (token !== suikaToken) return;
-    console.error(error);
-    wrap.innerHTML = '<p class="quest-loading">游戏加载失败，请刷新页面重试。</p>';
-  }
-}
 function stopTetris() {
   tetrisToken += 1;
   tetris?.destroy();
@@ -997,39 +980,6 @@ async function mountSkychefView(wrap) {
     skychef = mountSkychef(wrap, { onHud: (text) => { $('#score-text').textContent = text; }, onResult: reportScore });
   } catch (error) {
     if (token !== skychefToken) return;
-    console.error(error);
-    wrap.innerHTML = '<p class="quest-loading">游戏加载失败，请刷新页面重试。</p>';
-  }
-}
-function stopSudoku() {
-  sudokuToken += 1;
-  sudoku?.destroy();
-  sudoku = null;
-}
-const SUDOKU_LEVELS = ['easy', 'normal', 'hard'];
-const SUDOKU_LABEL = { easy: '简单', normal: '普通', hard: '困难' };
-const sudokuLevelLabel = () => `${SUDOKU_LABEL[sudokuLevel]} · 切换${SUDOKU_LABEL[SUDOKU_LEVELS[(SUDOKU_LEVELS.indexOf(sudokuLevel) + 1) % 3]]}`;
-function buildSudokuStage(stage, meta) {
-  sudokuLevel = getPref('sudokuLevel'); // 每次进来都按当前身份的设置，换设备 / 换人后也对得上
-  stage.innerHTML = `<div class="stage-top"><div><span id="seat-text">${meta.label} · 单人</span><strong id="score-text">正在加载……</strong></div><div class="stage-actions"><button id="restart-game">换一题</button></div></div><div class="canvas-wrap sudoku-wrap"></div><div class="mobile-controls" id="mobile-controls"><button type="button" class="player-toggle" id="sudoku-level">${sudokuLevelLabel()}</button></div><p class="game-help">${meta.help}</p>`;
-  $('#restart-game').addEventListener('click', () => sudoku?.restart());
-  $('#sudoku-level').addEventListener('click', (event) => {
-    sudokuLevel = SUDOKU_LEVELS[(SUDOKU_LEVELS.indexOf(sudokuLevel) + 1) % 3];
-    setPref('sudokuLevel', sudokuLevel);
-    event.currentTarget.textContent = sudokuLevelLabel();
-    sudoku?.setLevel(sudokuLevel);
-    syncActivity();
-  });
-  mountSudokuView(stage.querySelector('.sudoku-wrap'));
-}
-async function mountSudokuView(wrap) {
-  const token = sudokuToken;
-  try {
-    const { mountSudoku } = await import('./sudoku.js');
-    if (token !== sudokuToken) return;
-    sudoku = mountSudoku(wrap, { diff: sudokuLevel, onHud: (text) => { $('#score-text').textContent = text; }, onResult: reportScore });
-  } catch (error) {
-    if (token !== sudokuToken) return;
     console.error(error);
     wrap.innerHTML = '<p class="quest-loading">游戏加载失败，请刷新页面重试。</p>';
   }
@@ -1318,7 +1268,6 @@ function boardId() {
   if (KIT_GAMES[mode]) return kit?.board ?? mode;
   if (mode === 'quest') return 'quest';
   if (mode === 'park') return 'park';
-  if (mode === 'sudoku') return `sudoku-${sudokuLevel}`;
   if (mode === 'tetris') return `tetris-${tetrisLevel}`;
   if (mode === 'goose') return gooseMode === 'endless' ? 'goose-endless' : 'goose-classic';
   if (mode === 'pop3') return (state ? state.endless : pop3Endless) ? 'pop3-endless' : 'pop3-classic';
@@ -1796,7 +1745,7 @@ document.addEventListener('keydown', keyboard); document.addEventListener('keyup
 window.addEventListener('blur', () => keys.clear());
 window.addEventListener('resize', resizeCanvas); window.addEventListener('resize', () => { applyTurn(); fitFull(); }); window.addEventListener('beforeunload', () => { closeEvents(); rtc.peer?.close(); });
 // Read-only handle for end-to-end tests and debugging in the console.
-window.__arcade = { get state() { return state; }, get mode() { return mode; }, get theme() { return theme; }, get best() { return blastBest; }, get goose() { return goose; }, get quest() { return quest; }, get park() { return park; }, get pour() { return pour; }, get g2048() { return g2048; }, get suika() { return suika; }, get tetris() { return tetris; }, get skychef() { return skychef; }, get sudoku() { return sudoku; }, get classic() { return classic; }, get kit() { return kit; } };
+window.__arcade = { get state() { return state; }, get mode() { return mode; }, get theme() { return theme; }, get best() { return blastBest; }, get goose() { return goose; }, get quest() { return quest; }, get park() { return park; }, get pour() { return pour; }, get g2048() { return g2048; }, get suika() { return mode === 'suika' ? kit : null; }, get tetris() { return tetris; }, get skychef() { return skychef; }, get sudoku() { return mode === 'sudoku' ? kit : null; }, get classic() { return classic; }, get kit() { return kit; } };
 // The card handlers only exist once this module has run, so tests wait on this
 // rather than racing the import.
 document.body.dataset.ready = '1';

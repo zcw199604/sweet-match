@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAMAGE, MAPS, RULES, SPEED, WALL, act, bodyParts, createBot, createMatch, exposedParts, hitPart, hiderOf, markReady, moveHider, nextTimer, shoot, tick, viewFor } from '../wallshot-core.js';
+import { DAMAGE, MAPS, POSES, RULES, SPEED, WALL, act, bodyParts, createBot, createMatch, exposedParts, hitPart, hiderOf, markReady, moveHider, nextTimer, shoot, tick, viewFor } from '../wallshot-core.js';
 
 const started = (opts = { mapIndex: 0, first: 0 }, now = 0) => {
   const s = createMatch(42, opts);
@@ -44,10 +44,15 @@ test('命中判定：爆头、身体、四肢；趴下时头朝面向的一边',
   const stand = { x: 100, pose: 'stand', face: 1 };
   assert.equal(hitPart(stand, 100, 106), 'head');
   assert.equal(hitPart(stand, 100, 70), 'body');
-  assert.equal(hitPart(stand, 120, 70), 'limb');
+  assert.equal(hitPart(stand, 112, 70), 'limb');
+  assert.equal(hitPart(stand, 120, 70), null, '身材苗条，手臂外面就打空了');
   assert.equal(hitPart(stand, 95, 20), 'limb');
   assert.equal(hitPart(stand, 100, 140), null);
   assert.equal(hitPart({ x: 100, pose: 'crouch', face: 1 }, 100, 106), null, '蹲下躲过站姿的爆头线');
+  assert.equal(hitPart({ x: 100, pose: 'side', face: 1 }, 112, 70), null, '侧身时手臂那一列打空');
+  assert.equal(hitPart({ x: 100, pose: 'bend', face: 1 }, 100, 65), null, '弯腰时头探到身前，身体上方是空的');
+  assert.equal(hitPart({ x: 100, pose: 'bend', face: 1 }, 130, 58), 'head');
+  assert.equal(hitPart({ x: 100, pose: 'curl', face: 1 }, 100, 45), null, '抱团只有蹲下的一半高');
   assert.equal(hitPart({ x: 100, pose: 'prone', face: 1 }, 136, 13), 'head');
   assert.equal(hitPart({ x: 100, pose: 'prone', face: -1 }, 64, 13), 'head');
   assert.equal(hitPart({ x: 100, pose: 'prone', face: -1 }, 136, 13), 'limb', '朝左趴时右边是腿');
@@ -66,7 +71,7 @@ test('打身体扣 30 并换边，打四肢扣 10，爆头直接赢', () => {
 
   s = started(); now = toAim(s);
   s.hider.x = 100;
-  assert.equal(shoot(s, 0, { x: 120, y: 70 }, now).part, 'limb');
+  assert.equal(shoot(s, 0, { x: 112, y: 70 }, now).part, 'limb');
   assert.equal(s.hp[1], RULES.HP - DAMAGE.limb);
 
   s = started(); now = toAim(s);
@@ -153,16 +158,19 @@ test('露出判定：洞或窗口后面的部位看得见', () => {
   assert.equal(exposedParts({ x: barn.windows[0].x + 20, pose: 'crouch', face: 1 }, [], barn).length, 0, '蹲下就看不见');
 });
 
-test('视图按座位裁剪：狙击的人看不见藏好的人，只知道准星的躲的人看不到高低', () => {
+test('视图按座位裁剪：狙击的人看不见藏好的人，躲的人看得到准星的完整位置', () => {
   const s = started(), now = toAim(s);
   s.hider.x = 100;
   let sniper = viewFor(s, 0, now), hider = viewFor(s, 1, now);
   assert.equal(sniper.body, null);
-  assert.deepEqual(Object.keys(hider.aim), ['x']);
+  assert.deepEqual(hider.aim, sniper.aim);
+  act(s, 0, { type: 'aim', x: 61, y: 133 }, now);
+  assert.deepEqual(viewFor(s, 1, now).aim, { x: 61, y: 133 }, '准星一动，躲的人马上看得到');
   assert.equal(hider.body.x, 100);
   assert.equal(sniper.left, RULES.AIM_MS);
   shoot(s, 0, { x: 104, y: 75 }, now);   // 打中身体 → 揭晓
   sniper = viewFor(s, 0, now);
+  assert.equal(viewFor(s, 1, now).aim, null, '揭晓时不再给准星');
   assert.equal(sniper.body.x, 100, '揭晓时双方都看得见');
   assert.equal(JSON.stringify(viewFor(s, 0, now)).includes('rng'), false);
 
@@ -249,4 +257,24 @@ test('电脑躲的时候会动，狙的时候会把三枪打完', () => {
   }
   assert.ok(t.shots.length >= 1, '至少开了一枪');
   assert.equal(hiderOf(t), 1);
+});
+
+test('每种姿势都比站着难打：判定面积更小，走得也更慢', () => {
+  const area = (pose) => { let n = 0; for (let x = -60; x <= 60; x += 1) for (let y = 0; y <= 125; y += 1) if (hitPart({ x: 0, pose, face: 1 }, x, y)) n += 1; return n; };
+  const stand = area('stand');
+  for (const pose of POSES.slice(1)) {
+    assert.ok(area(pose) < stand, `${pose} ${area(pose)} / ${stand}`);
+    assert.ok(SPEED[pose] < SPEED.stand);
+  }
+});
+
+test('躲藏阶段：人从窗口、破洞后面经过时狙击的人看得见，走开就看不见', () => {
+  const barn = MAPS.findIndex((m) => m.id === 'barn'), s = started({ mapIndex: barn, first: 0 }), w = MAPS[barn].windows[0];
+  assert.equal(s.phase, 'hide');
+  s.hider.x = w.x + w.w / 2; s.hider.pose = 'stand';
+  assert.equal(viewFor(s, 0, 100).body.x, s.hider.x, '从窗后走过');
+  s.hider.x = 180;
+  assert.equal(viewFor(s, 0, 100).body, null, '离开窗口');
+  s.walls[1].holes.push({ x: 180, y: 75, r: 8 });
+  assert.equal(viewFor(s, 0, 100).body.pose, 'stand', '破洞后面也看得见，连姿势一起');
 });

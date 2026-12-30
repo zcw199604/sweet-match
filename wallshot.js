@@ -1,30 +1,49 @@
 // 隔墙狙击（ARCADE 41）的画面：训练场里两个木头人，一个躲在墙后，一个端着狙击镜隔墙打。
-// 规则都在 wallshot-core.js。单机时规则和电脑都在这台浏览器里跑；联机时（online 是 Session）只收服务端裁剪过的视图、发动作。
-// 两种情况都画同一份「视图」：狙击的人看不见藏好的人，躲的人只知道红光在哪一列。
+// 规则都在 wallshot-core.js，美术（场景、墙、木头人）在 wallshot-art.js，这里管布局、输入、HUD 和特效。
+// 单机时规则和电脑都在这台浏览器里跑；联机时（online 是 Session）只收服务端裁剪过的视图、发动作。
+// 狙击的人在室外看墙的正面，躲的人在室内看墙的背面，并且看得见对方准星在哪、刚才怎么移动的。
 import { BOT_LEVELS, MAPS, POSES, POSE_NAMES, RULES, SPEED, WALL, act, bodyParts, createBot, createMatch, exposedParts, tick, viewFor } from './wallshot-core.js';
-import { canvasGame, inRect, roundRect, store, text } from './kit.js';
+import { SEATS, THEMES, drawDummy, hash, paintExterior, paintInterior, paintLamps, paintOpenings, roomBehind, wallFront } from './wallshot-art.js';
+import { calm, canvasGame, inRect, roundRect, store, text } from './kit.js';
 
-const W = 360;
-const H = 640;
-const GROUND = 334;                 // 地面（世界 y = 0）在画布上的 y
-const TOP = GROUND - WALL.H;        // 墙顶
-const SCENE = { x: 0, y: 104, w: W, h: 252 };
 const SAVE = store('pao-wallshot');
 const LEVEL_IDS = Object.keys(BOT_LEVELS);
-const SEAT_COLOR = { me: ['#2fc4d6', '#a6f1f8', '#16808c'], rival: ['#ff8a4c', '#ffc6a3', '#b8521c'] };
-const SCOPE_R = 62;
 const ZOOM = 2.1;
-const FIRE = { x: 286, y: 470, r: 54 };
-const PAD = { x: 14, y: 372, w: 196, h: 196 };
-const POSE_BTN = POSES.map((pose, i) => ({ pose, x: 14 + i * 113, y: 372, w: 105, h: 66 }));
-const MOVE_BTN = [{ dir: -1, x: 14, y: 452, w: 162, h: 116 }, { dir: 1, x: 184, y: 452, w: 162, h: 116 }];
-const MUTE = { x: 326, y: 62, w: 28, h: 28 };
 const SEND_EVERY = 70;              // 联机时移动 / 瞄准的上报间隔（毫秒）
-
+const TRAIL_MS = 1800;              // 准星轨迹留多久
+const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sx = (x) => x;
-const sy = (y) => GROUND - y;
-const hash = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+const phaseMs = { hide: RULES.HIDE_MS, aim: RULES.AIM_MS, reveal: RULES.REVEAL_MS };
+
+// ---- 布局：竖屏上面看墙、下面按键；横屏整屏都是场景，按键压在四角 ----
+export function pickSize({ full, w, h, vw = window.innerWidth, vh = window.innerHeight }) {
+  if (full && w > 0 && h > 0) {
+    return w > h ? { width: Math.round(clamp(400 * w / h, 660, 900)), height: 400 } : { width: 360, height: Math.round(clamp(360 * h / w, 560, 800)) };
+  }
+  if (vw > vh && vw >= 600) return { width: vh <= 600 ? Math.round(clamp(400 * (vw - 24) / (vh - 58), 660, 900)) : 720, height: 400 };
+  return { width: 360, height: Math.round(clamp(360 * (vh - 150) / Math.min(vw - 8, 480), 560, 680)) };
+}
+export function makeLayout(W, H) {
+  if (W > H) {
+    const s = Math.min(1.5, (W - 150) / WALL.W), ox = (W - WALL.W * s) / 2, gy = 338;
+    return {
+      wide: true, W, H, s, ox, gy, view: { x: 0, y: 0, w: W, h: H }, scope: 88,
+      hudW: Math.min(250, W / 2 - 60), mute: { x: W - 42, y: 58, w: 30, h: 30 },
+      fire: { x: W - 50, y: H - 54, r: 40 }, pad: null,
+      poses: POSES.map((pose, i) => { const w = (W - 226) / 6; return { pose, x: 100 + i * (w + 5), y: H - 55, w, h: 47 }; }),
+      moves: [{ dir: -1, x: 12, y: H - 92, w: 76, h: 80 }, { dir: 1, x: W - 88, y: H - 92, w: 76, h: 80 }]
+    };
+  }
+  const panel = Math.round(H - 240 - Math.max(0, H - 640) * 0.45), gy = panel - 34, py = panel + 14;
+  const poseH = 48, moveY = py + poseH * 2 + 17, bottom = H - 26;
+  return {
+    wide: false, W, H, s: 1, ox: 0, gy, panel, view: { x: 0, y: 0, w: W, h: panel }, scope: 64,
+    hudW: 146, mute: { x: W - 40, y: 60, w: 28, h: 28 },
+    fire: { x: W - 74, y: (py + bottom) / 2, r: 56 }, pad: { x: 14, y: py, w: 194, h: bottom - py },
+    poses: POSES.map((pose, i) => ({ pose, x: 14 + (i % 3) * 112.5, y: py + Math.floor(i / 3) * (poseH + 7), w: 107, h: poseH })),
+    moves: [{ dir: -1, x: 14, y: moveY, w: 162, h: bottom - moveY }, { dir: 1, x: 184, y: moveY, w: 162, h: bottom - moveY }]
+  };
+}
 
 // ---- 声音：Web Audio 现场合成（枪声、命中、打钢板、换姿势），第一次点画布时才建 ----
 function makeSound() {
@@ -67,162 +86,15 @@ function makeSound() {
   };
 }
 
-// ---- 墙面贴图：每种材质画一次存起来，洞和窗口再挖掉 ----
-const TEX_SCALE = 3;
-const texCache = new Map();
-function wallTexture(style) {
-  if (texCache.has(style)) return texCache.get(style);
-  const c = document.createElement('canvas');
-  c.width = WALL.W * TEX_SCALE; c.height = WALL.H * TEX_SCALE;
-  const g = c.getContext('2d');
-  g.scale(TEX_SCALE, TEX_SCALE);
-  const w = WALL.W, h = WALL.H;
-  if (style === 'brick') {
-    g.fillStyle = '#e2c3a6'; g.fillRect(0, 0, w, h);
-    for (let row = 0, y = 0; y < h; row += 1, y += 15) {
-      for (let x = row % 2 ? -15 : 0, i = 0; x < w; x += 30, i += 1) {
-        const t = hash(row, i);
-        g.fillStyle = `hsl(${10 + t * 8}, ${48 + t * 12}%, ${40 + t * 10}%)`;
-        roundRect(g, x + 1, y + 1, 28, 13, 2); g.fill();
-        g.fillStyle = '#ffffff22'; g.fillRect(x + 3, y + 2, 22, 2);
-        if (t > 0.82) { g.fillStyle = '#00000022'; g.fillRect(x + 6 + t * 8, y + 5, 6, 4); }
-      }
-    }
-  } else if (style === 'plank') {
-    for (let i = 0, x = 0; x < w; i += 1, x += 24) {
-      const t = hash(i, 3);
-      g.fillStyle = `hsl(${26 + t * 6}, ${42 + t * 10}%, ${36 + t * 10}%)`; g.fillRect(x, 0, 24, h);
-      g.strokeStyle = '#00000018'; g.lineWidth = 1;
-      for (let k = 0; k < 4; k += 1) { g.beginPath(); g.moveTo(x + 5 + k * 4.5, 0); g.bezierCurveTo(x + 3 + k * 5, h * 0.3, x + 8 + k * 4, h * 0.6, x + 5 + k * 4.5, h); g.stroke(); }
-      g.fillStyle = '#2a1708'; g.fillRect(x, 0, 1.5, h);
-      g.fillStyle = '#ffffff1c'; g.fillRect(x + 2, 0, 2, h);
-      for (const ny of [18, h - 22]) { g.fillStyle = '#5a5a66'; g.beginPath(); g.arc(x + 12, ny, 1.8, 0, Math.PI * 2); g.fill(); }
-    }
-    g.fillStyle = '#6b4424'; g.fillRect(0, 30, w, 9); g.fillRect(0, h - 44, w, 9);
-    g.fillStyle = '#ffffff20'; g.fillRect(0, 30, w, 2); g.fillRect(0, h - 44, w, 2);
-  } else if (style === 'concrete') {
-    g.fillStyle = '#b9b5ab'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 260; i += 1) { g.fillStyle = hash(i, 9) > 0.5 ? '#00000010' : '#ffffff14'; g.fillRect(hash(i, 1) * w, hash(i, 2) * h, 2 + hash(i, 4) * 3, 1.5); }
-    g.strokeStyle = '#8d897f'; g.lineWidth = 1.2;
-    for (const x of [90, 180, 270]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-    g.beginPath(); g.moveTo(0, 85); g.lineTo(w, 85); g.stroke();
-    for (let x = 22; x < w; x += 45) for (const y of [42, 128]) { g.fillStyle = '#7f7b72'; g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill(); }
-    const stain = g.createLinearGradient(0, h - 40, 0, h); stain.addColorStop(0, '#00000000'); stain.addColorStop(1, '#4a3b2a40');
-    g.fillStyle = stain; g.fillRect(0, h - 40, w, 40);
-    g.fillStyle = '#f2c230'; for (let x = -10; x < w; x += 28) { g.beginPath(); g.moveTo(x, h - 8); g.lineTo(x + 14, h - 8); g.lineTo(x + 22, h); g.lineTo(x + 8, h); g.fill(); }
-    g.fillStyle = '#2c2c2c'; for (let x = 4; x < w; x += 28) { g.beginPath(); g.moveTo(x, h - 8); g.lineTo(x + 14, h - 8); g.lineTo(x + 22, h); g.lineTo(x + 8, h); g.fill(); }
-  } else {
-    g.fillStyle = '#5e7f33'; g.fillRect(0, 0, w, h);
-    for (let i = 0, x = 0; x < w; i += 1, x += 18) {
-      const t = hash(i, 7);
-      const grad = g.createLinearGradient(x, 0, x + 18, 0);
-      grad.addColorStop(0, '#4f6d27'); grad.addColorStop(0.35, `hsl(${84 + t * 10}, 45%, ${50 + t * 8}%)`); grad.addColorStop(1, '#46621f');
-      g.fillStyle = grad; roundRect(g, x + 0.5, -4, 17, h + 8, 6); g.fill();
-      for (let y = 20 + t * 30; y < h; y += 44 + t * 8) { g.fillStyle = '#3f5a1b'; g.fillRect(x + 1, y, 16, 2.5); g.fillStyle = '#ffffff30'; g.fillRect(x + 1, y + 2.5, 16, 1); }
-    }
-    g.fillStyle = '#c9a25f';
-    for (const y of [44, 124]) { g.fillRect(0, y, w, 7); g.fillStyle = '#00000025'; for (let x = 0; x < w; x += 9) g.fillRect(x, y, 4, 7); g.fillStyle = '#c9a25f'; }
-  }
-  texCache.set(style, c);
-  return c;
-}
-
-// 墙（按地图和洞的数目缓存）：front = 狙击的人看到的正面；ghost = 躲的人看的半透明「透视」版本。
-function buildWall(map, holes) {
-  const c = document.createElement('canvas');
-  c.width = WALL.W * TEX_SCALE; c.height = WALL.H * TEX_SCALE;
-  const g = c.getContext('2d');
-  g.drawImage(wallTexture(map.style), 0, 0);
-  g.scale(TEX_SCALE, TEX_SCALE);
-  const Y = (y) => WALL.H - y;
-  // 洞口四周先画一圈焦黑和裂纹，再把洞挖掉
-  for (const h of holes) {
-    const cx = h.x, cy = Y(h.y);
-    const burn = g.createRadialGradient(cx, cy, h.r * 0.8, cx, cy, h.r * 2.1);
-    burn.addColorStop(0, '#1d1410cc'); burn.addColorStop(1, '#1d141000');
-    g.fillStyle = burn; g.beginPath(); g.arc(cx, cy, h.r * 2.1, 0, Math.PI * 2); g.fill();
-    if (!h.pre) {
-      g.strokeStyle = '#2a1d16aa'; g.lineWidth = 0.9;
-      for (let k = 0; k < 4; k += 1) {
-        const a = hash(h.x, h.y + k) * Math.PI * 2, len = h.r * (1.4 + hash(h.y, k) * 1.3);
-        g.beginPath(); g.moveTo(cx + Math.cos(a) * h.r, cy + Math.sin(a) * h.r);
-        g.lineTo(cx + Math.cos(a + 0.2) * (h.r + len * 0.5), cy + Math.sin(a + 0.2) * (h.r + len * 0.5));
-        g.lineTo(cx + Math.cos(a - 0.1) * (h.r + len), cy + Math.sin(a - 0.1) * (h.r + len)); g.stroke();
-      }
-    }
-  }
-  for (const w of map.windows) {
-    g.fillStyle = '#5b3a1e'; g.fillRect(w.x - 5, Y(w.y + w.h) - 5, w.w + 10, w.h + 10);
-    g.fillStyle = '#7a5230'; g.fillRect(w.x - 7, Y(w.y) + 2, w.w + 14, 5);
-  }
-  g.globalCompositeOperation = 'destination-out';
-  for (const h of holes) { g.beginPath(); g.arc(h.x, Y(h.y), h.r, 0, Math.PI * 2); g.fill(); }
-  for (const w of map.windows) g.fillRect(w.x, Y(w.y + w.h), w.w, w.h);
-  return c;
-}
-
-// ---- 木头人 ----
-function drawDummy(ctx, body, palette, { flash = 0, alpha = 1 } = {}) {
-  const parts = bodyParts(body);
-  const [vest, vestLight, vestDark] = palette;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.lineJoin = 'round';
-  const wood = (x, y, w, h, r) => {
-    const g = ctx.createLinearGradient(x, y, x + w, y);
-    g.addColorStop(0, '#c98f55'); g.addColorStop(0.45, '#e9b77d'); g.addColorStop(1, '#b97e45');
-    roundRect(ctx, x, y, w, h, r); ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = 1.4; ctx.strokeStyle = '#6e4521'; ctx.stroke();
-  };
-  for (const p of parts.filter((q) => q.part === 'limb')) wood(sx(p.x), sy(p.y + p.h), p.w, p.h, Math.min(p.w, p.h) / 2);
-  const torso = parts.find((q) => q.part === 'body');
-  if (torso) {
-    const x = sx(torso.x), y = sy(torso.y + torso.h);
-    const g = ctx.createLinearGradient(x, y, x, y + torso.h);
-    g.addColorStop(0, vestLight); g.addColorStop(0.4, vest); g.addColorStop(1, vestDark);
-    roundRect(ctx, x, y, torso.w, torso.h, 7); ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = 1.4; ctx.strokeStyle = '#3b2a1a'; ctx.stroke();
-    // 胸口的靶心
-    const cx = x + torso.w / 2, cy = y + torso.h / 2, r = Math.min(torso.w, torso.h) * 0.3;
-    for (const [k, col] of [[1, '#fff'], [0.66, '#e8434b'], [0.33, '#fff']]) { ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); }
-  }
-  const head = parts.find((q) => q.part === 'head');
-  if (head) {
-    const x = sx(head.x), y = sy(head.y), r = head.r, f = body.face || 1;
-    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.2, x, y, r);
-    g.addColorStop(0, '#f6cf98'); g.addColorStop(1, '#c58a50');
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = 1.4; ctx.strokeStyle = '#6e4521'; ctx.stroke();
-    // 头带（座位颜色）和飘带
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = vest; ctx.fillRect(x - r, y - r * 0.62, r * 2, r * 0.42); ctx.restore();
-    ctx.fillStyle = vest;
-    ctx.beginPath(); ctx.moveTo(x - f * r * 0.9, y - r * 0.5); ctx.lineTo(x - f * (r + 9), y - r * 0.85); ctx.lineTo(x - f * (r + 7), y - r * 0.2); ctx.closePath(); ctx.fill();
-    // 脸朝面向的一边
-    const ex = x + f * r * 0.22;
-    ctx.fillStyle = '#3a2412';
-    ctx.beginPath(); ctx.arc(ex - r * 0.32, y + r * 0.02, r * 0.12, 0, Math.PI * 2); ctx.arc(ex + r * 0.32, y + r * 0.02, r * 0.12, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ff9aa266';
-    ctx.beginPath(); ctx.arc(ex - r * 0.52, y + r * 0.34, r * 0.16, 0, Math.PI * 2); ctx.arc(ex + r * 0.52, y + r * 0.34, r * 0.16, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#3a2412'; ctx.lineWidth = 1.3;
-    ctx.beginPath(); ctx.arc(ex, y + r * 0.3, r * 0.2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-  }
-  if (flash > 0) {
-    // 被打中：整个人闪一下红（只盖在身体各部位上）
-    ctx.globalAlpha = alpha * flash * 0.7;
-    ctx.fillStyle = '#ff3b3b';
-    for (const p of parts) {
-      if (p.kind === 'circle') { ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.r, 0, Math.PI * 2); ctx.fill(); }
-      else { roundRect(ctx, sx(p.x), sy(p.y + p.h), p.w, p.h, Math.min(p.w, p.h) / 2); ctx.fill(); }
-    }
-  }
-  ctx.restore();
-}
-
 export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, online = null } = {}) {
-  const shell = canvasGame(wrap, { width: W, height: H, label: '隔墙狙击游戏画布', game: 'wallshot' });
+  const shell = canvasGame(wrap, { label: '隔墙狙击游戏画布', game: 'wallshot', responsive: pickSize });
+  let L = makeLayout(shell.W, shell.H);
+  const syncLayout = () => { L = makeLayout(shell.W, shell.H); wrap.dataset.layout = L.wide ? 'wide' : 'tall'; };
+  shell.onResize = syncLayout;
+  syncLayout();
   const sound = makeSound();
   const saved = SAVE.get({});
+  const touchy = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   let level = LEVEL_IDS.includes(saved.level) ? saved.level : 'normal';
   let stats = saved.stats ?? {};
   let driver = null;
@@ -230,9 +102,10 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   // 本地即时反馈：躲的人自己的位置先在本地走（联机时服务端再确认），准星也在本地。
   let me = null;
   let aim = { x: WALL.W / 2, y: 60 };
-  let laser = null;
-  let keys = new Set();
-  let holds = new Map();          // pointerId → 移动方向（按住 ◀ ▶）
+  let rivalAim = null;            // 躲的人看到的对方准星（平滑跟随）
+  let trail = [];                 // 对方准星走过的路：{ x, y, t }
+  const keys = new Set();
+  const holds = new Map();        // pointerId → 移动方向（按住 ◀ ▶）
   let drag = null;                // { id, mode: 'aim' | 'walk', last }
   let walkTo = null;
   let wantPose = null;
@@ -247,9 +120,19 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   let recoil = 0;
   let shake = 0;
   let hitFlash = 0;
+  let downAt = 0;                 // 血打光 / 爆头：木头人倒下的起点
+  let gait = 0;                   // 走路相位
+  let moving = 0;
+  let shownX = null;
+  let seenX = null;
+  let inside = null;              // 现在画的是室内还是室外，切换时压一下黑
+  let cut = 0;
   let ended = false;
   let wallCache = { key: '', canvas: null };
+  const backdrops = new Map();
   let lastBeep = -1;
+  const sx = (x) => L.ox + x * L.s;
+  const sy = (y) => L.gy - y * L.s;
 
   // ---- 对局来源：单机 / 联机 ----
   function localDriver() {
@@ -297,8 +180,8 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   }
 
   function resetView() {
-    me = null; aim = { x: WALL.W / 2, y: 60 }; laser = null; walkTo = null; wantPose = null;
-    lastShotN = 0; lastTurn = -1; fx = []; ended = false; turnBanner = null; hitFlash = 0; shake = 0;
+    me = null; aim = { x: WALL.W / 2, y: 60 }; rivalAim = null; trail = []; walkTo = null; wantPose = null;
+    lastShotN = 0; lastTurn = -1; fx = []; ended = false; turnBanner = null; hitFlash = 0; shake = 0; downAt = 0; shownX = null; inside = null;
     wallCache = { key: '', canvas: null };
     holds.clear(); drag = null;
   }
@@ -322,28 +205,31 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     driver.send({ type: 'shoot', x: aim.x, y: aim.y }, now);
     return true;
   }
-  const toWorld = (p) => ({ x: clamp(p.x, 0, WALL.W), y: clamp(GROUND - p.y, 0, WALL.H) });
-  const inScene = (p) => p.y >= TOP - 20 && p.y <= GROUND + 14;
+  const toWorld = (p) => ({ x: clamp((p.x - L.ox) / L.s, 0, WALL.W), y: clamp((L.gy - p.y) / L.s, 0, WALL.H) });
+  const standX = (p) => clamp((p.x - L.ox) / L.s, RULES.EDGE, WALL.W - RULES.EDGE);
+  const inScene = (p) => p.y >= L.gy - (WALL.H + 20) * L.s && p.y <= L.gy + 14 * L.s;
+  const grab = (event) => { try { shell.canvas.setPointerCapture?.(event.pointerId); } catch { /* 指针已经抬起 */ } };
   shell.on('pointerdown', (event) => {
     if (shell.cardOpen || !driver) return;
     event.preventDefault();
-    shell.canvas.focus?.();
+    shell.canvas.focus?.({ preventScroll: true });
     sound.unlock();
     const p = shell.point(event), now = performance.now(), v = driver.view(now);
-    if (inRect(p, MUTE)) { sound.toggle(); shell.poke(); return; }
+    if (inRect(p, L.mute)) { sound.toggle(); shell.poke(); return; }
     if (!v || v.status !== 'playing') return;
     const mouse = event.pointerType === 'mouse';
     if (roleOf(v) === 'sniper') {
-      if (Math.hypot(p.x - FIRE.x, p.y - FIRE.y) <= FIRE.r + 8) { pressFire(now); return; }
+      if (Math.hypot(p.x - L.fire.x, p.y - L.fire.y) <= L.fire.r + 8) { pressFire(now); return; }
       if (mouse && inScene(p)) { aim = toWorld(p); pressFire(now); return; }
-      if (inScene(p) || inRect(p, PAD)) { drag = { id: event.pointerId, mode: 'aim', last: p, gain: inRect(p, PAD) ? 0.75 : 0.55 }; shell.canvas.setPointerCapture?.(event.pointerId); }
+      const pad = L.pad && inRect(p, L.pad);
+      if (pad || inScene(p) || L.wide) { drag = { id: event.pointerId, mode: 'aim', last: p, gain: (pad ? 0.8 : 0.6) }; grab(event); }
       return;
     }
-    const pose = POSE_BTN.find((b) => inRect(p, b));
+    const pose = L.poses.find((b) => inRect(p, b));
     if (pose) { wantPose = pose.pose; return; }
-    const move = MOVE_BTN.find((b) => inRect(p, b));
-    if (move) { holds.set(event.pointerId, move.dir); walkTo = null; shell.canvas.setPointerCapture?.(event.pointerId); return; }
-    if (inScene(p)) { drag = { id: event.pointerId, mode: 'walk', last: p }; walkTo = clamp(p.x, RULES.EDGE, WALL.W - RULES.EDGE); shell.canvas.setPointerCapture?.(event.pointerId); }
+    const move = L.moves.find((b) => inRect(p, b));
+    if (move) { holds.set(event.pointerId, move.dir); walkTo = null; grab(event); return; }
+    if (inScene(p)) { drag = { id: event.pointerId, mode: 'walk', last: p }; walkTo = standX(p); grab(event); }
   });
   shell.on('pointermove', (event) => {
     if (shell.cardOpen || !driver) return;
@@ -351,8 +237,9 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     if (drag && drag.id === event.pointerId) {
       event.preventDefault();
       if (drag.mode === 'aim') {
-        aim = { x: clamp(aim.x + (p.x - drag.last.x) * drag.gain, 0, WALL.W), y: clamp(aim.y - (p.y - drag.last.y) * drag.gain, 0, WALL.H) };
-      } else walkTo = clamp(p.x, RULES.EDGE, WALL.W - RULES.EDGE);
+        const k = drag.gain / L.s;
+        aim = { x: clamp(aim.x + (p.x - drag.last.x) * k, 0, WALL.W), y: clamp(aim.y - (p.y - drag.last.y) * k, 0, WALL.H) };
+      } else walkTo = standX(p);
       drag.last = p;
       return;
     }
@@ -370,13 +257,11 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   shell.on('keydown', (event) => {
     if (!driver || shell.cardOpen || event.target?.tagName === 'INPUT') return;
     const k = event.key.toLowerCase();
-    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'a', 'd', 'w', 's', '1', '2', '3'].includes(k)) event.preventDefault();
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'a', 'd', 'w', 's', '1', '2', '3', '4', '5', '6'].includes(k)) event.preventDefault();
     sound.unlock();
     keys.add(k);
     if (k === ' ') pressFire(performance.now());
-    if (k === '1') wantPose = 'stand';
-    if (k === '2') wantPose = 'crouch';
-    if (k === '3') wantPose = 'prone';
+    if (k >= '1' && k <= '6') wantPose = POSES[Number(k) - 1];
     // 躲的时候 ↑ ↓ 一级一级换姿势（狙的时候 ↑ ↓ 是移动准星，在每帧里处理）
     const v = driver.view(performance.now());
     if (v && roleOf(v) === 'hider' && me && !event.repeat && ['arrowup', 'w', 'arrowdown', 's'].includes(k)) {
@@ -387,6 +272,17 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   shell.on('keyup', (event) => keys.delete(event.key.toLowerCase()), window);
   shell.on('blur', () => { keys.clear(); holds.clear(); }, window);
 
+  // 躲的人看对方的准星：平滑跟随，同时记下走过的路
+  function trackAim(v, role, now, dt) {
+    if (role !== 'hider' || !v.aim || (v.phase !== 'hide' && v.phase !== 'aim')) { rivalAim = null; trail = []; return; }
+    if (!rivalAim) { rivalAim = { ...v.aim }; trail = [{ ...rivalAim, t: now }]; return; }
+    const k = driver.local ? 1 : Math.min(1, dt * 16);
+    rivalAim = { x: rivalAim.x + (v.aim.x - rivalAim.x) * k, y: rivalAim.y + (v.aim.y - rivalAim.y) * k };
+    const tip = trail.at(-1);
+    if (!tip || Math.hypot(rivalAim.x - tip.x, rivalAim.y - tip.y) > 1.2) trail.push({ ...rivalAim, t: now });
+    while (trail.length && (now - trail[0].t > TRAIL_MS || trail.length > 240)) trail.shift();
+  }
+
   // ---- 每帧：推进规则、处理输入、上报 ----
   function step(now, dt, v) {
     driver.update(now);
@@ -394,11 +290,11 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     const role = roleOf(v), live = v.status === 'playing' && (v.phase === 'hide' || v.phase === 'aim') && !online?.result.over;
     if (v.turn !== lastTurn) {
       lastTurn = v.turn;
-      if (v.turn > 0) turnBanner = { text: role === 'sniper' ? '你来狙！' : '你来躲！', sub: role === 'sniper' ? '等对手藏好，然后隔墙打三枪' : '趁 5 秒藏好，躲开红光', at: now };
+      if (v.turn > 0) turnBanner = { text: role === 'sniper' ? '你来狙！' : '你来躲！', sub: role === 'sniper' ? '对手看得见你的准星，可以声东击西' : '盯住红色准星，别让它对上你', at: now };
       me = role === 'hider' && v.body ? { ...v.body } : null;
       sentKey = '';
       aim = { x: WALL.W / 2, y: 60 };
-      laser = null;
+      rivalAim = null; trail = []; downAt = 0; shownX = null;
       walkTo = null; wantPose = null; holds.clear(); drag = null;
     }
     if (role === 'hider' && live && me) {
@@ -440,9 +336,7 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
       const key = `${aim.x.toFixed(1)}|${aim.y.toFixed(1)}`;
       if (key !== sentKey && (driver.local || now - sentAt >= SEND_EVERY)) { sentKey = key; sentAt = now; driver.send({ type: 'aim', x: aim.x, y: aim.y }, now); }
     }
-    // 红光（躲的人看到的准星列）平滑跟随
-    if (role === 'hider' && v.aim && v.phase === 'aim') laser = laser === null ? v.aim.x : laser + (v.aim.x - laser) * Math.min(1, dt * 9);
-    else if (v.phase !== 'aim') laser = null;
+    trackAim(v, role, now, dt);
     // 新的一枪：洞口碎屑、命中飘字、声音
     if (v.shotCount < lastShotN) lastShotN = 0;
     if (v.shotCount > lastShotN) {
@@ -452,10 +346,14 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
         if (s.steel) sound.clank(); else if (s.part) sound.hit(s.part === 'head'); else sound.thud();
         for (let i = 0; i < (s.steel ? 10 : 14); i += 1) {
           const a = Math.random() * Math.PI * 2, sp = 30 + Math.random() * 90;
-          fx.push({ kind: s.steel ? 'spark' : 'chip', x: sx(s.x), y: sy(s.y), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, at: now, life: 500 + Math.random() * 400 });
+          fx.push({ kind: s.steel ? 'spark' : 'chip', x: s.x, y: s.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp + 40, r: 1 + Math.random() * 2, turn: a, at: now, life: 500 + Math.random() * 400 });
         }
-        if (label) fx.push({ kind: 'label', text: label, x: sx(s.x), y: sy(s.y) - 14, at: now, life: 1100, color: s.steel ? '#ffe27a' : '#ff4d5e' });
-        if (s.part) { hitFlash = 1; shake = s.part === 'head' ? 1 : 0.6; }
+        fx.push({ kind: 'ring', x: s.x, y: s.y, at: now, life: 260 });
+        if (!s.steel) for (let i = 0; i < 4; i += 1) fx.push({ kind: 'smoke', x: s.x, y: s.y, vx: (Math.random() - 0.5) * 24, vy: 8 + Math.random() * 16, r: 6 + Math.random() * 7, at: now, life: 700 + Math.random() * 500 });
+        if (label) fx.push({ kind: 'label', text: label, big: s.part === 'head', x: clamp(s.x, 30, WALL.W - 30), y: s.y + 14, at: now, life: 1300, color: s.steel ? '#ffe27a' : '#ff6474' });
+        if (role === 'sniper') fx.push({ kind: 'shell', x: 0, y: 0, vx: 90 + Math.random() * 40, vy: 150, at: now, life: 900 });
+        if (s.part) { hitFlash = 1; shake = s.part === 'head' ? 1 : 0.6; if (v.hp[v.hider] <= 0 || s.part === 'head') downAt = now + 160; }
+        else shake = Math.max(shake, role === 'sniper' ? 0.25 : 0.35);
       }
       lastShotN = v.shotCount;
     }
@@ -465,159 +363,248 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     } else lastBeep = -1;
   }
 
-  // ---- 画面 ----
+  // ---- 画面：场景 ----
   function wallImage(v) {
     const key = `${v.map}|${v.holes.length}|${v.holes.at(-1)?.x ?? ''}|${v.hider}`;
-    if (wallCache.key !== key) wallCache = { key, canvas: buildWall(MAPS[v.map], v.holes) };
+    if (wallCache.key !== key) wallCache = { key, canvas: wallFront(MAPS[v.map], v.holes) };
     return wallCache.canvas;
   }
-  function drawSky(ctx, now) {
-    const g = ctx.createLinearGradient(0, SCENE.y, 0, TOP + 20);
-    g.addColorStop(0, '#7ccfff'); g.addColorStop(1, '#d9f2ff');
-    ctx.fillStyle = g; ctx.fillRect(0, SCENE.y, W, GROUND - SCENE.y);
-    ctx.fillStyle = '#ffffffd0';
-    for (let i = 0; i < 3; i += 1) {
-      const x = ((i * 140 + now * 0.006) % (W + 120)) - 60, y = SCENE.y + 14 + i * 9;
-      ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.arc(x + 12, y - 4, 11, 0, Math.PI * 2); ctx.arc(x + 25, y, 8, 0, Math.PI * 2); ctx.fill();
+  // 整景底图按当前布局和清晰度画一次存起来
+  function backdrop(kind, map) {
+    const unit = shell.unit, key = `${kind}|${map.id}|${L.W}x${L.H}|${unit.toFixed(2)}`;
+    if (!backdrops.has(key)) {
+      if (backdrops.size >= 2) backdrops.delete(backdrops.keys().next().value);
+      const c = document.createElement('canvas');
+      c.width = Math.round(L.W * unit); c.height = Math.round(L.view.h * unit);
+      const g = c.getContext('2d'); g.scale(unit, unit);
+      (kind === 'in' ? paintInterior : paintExterior)(g, { ...L, H: L.view.h }, map);
+      backdrops.set(key, c);
     }
-    ctx.fillStyle = '#9ccf86';
-    ctx.beginPath(); ctx.moveTo(0, TOP + 8);
-    for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, TOP - 14 - hash(x) * 10, x + 30, TOP + 6);
-    ctx.lineTo(W, TOP + 30); ctx.lineTo(0, TOP + 30); ctx.fill();
+    return backdrops.get(key);
   }
-  function drawGround(ctx) {
-    ctx.fillStyle = '#7bc25a'; ctx.fillRect(0, GROUND, W, SCENE.y + SCENE.h - GROUND);
-    ctx.fillStyle = '#5fa443'; ctx.fillRect(0, GROUND, W, 3);
-    ctx.fillStyle = '#ffffff30'; for (let x = 6; x < W; x += 22) ctx.fillRect(x, GROUND + 8 + hash(x) * 8, 6, 2);
-  }
-  // 墙后面（从洞里看进去）：front 时是暗的，ghost 时是亮一点的后院
-  function drawBehind(ctx, ghost) {
-    const g = ctx.createLinearGradient(0, TOP, 0, GROUND);
-    if (ghost) { g.addColorStop(0, '#cfe6d2'); g.addColorStop(1, '#a9cfa0'); } else { g.addColorStop(0, '#2b2340'); g.addColorStop(1, '#40335a'); }
-    ctx.fillStyle = g; ctx.fillRect(0, TOP, W, WALL.H);
-  }
-  function drawSteel(ctx, map, alpha = 1) {
-    ctx.save(); ctx.globalAlpha = alpha;
-    for (const s of map.steel) {
-      const x = sx(s.x), y = sy(s.y + s.h);
-      const g = ctx.createLinearGradient(x, y, x + s.w, y + s.h);
-      g.addColorStop(0, '#d7dde6'); g.addColorStop(0.5, '#8d97a6'); g.addColorStop(1, '#b8c0cc');
-      roundRect(ctx, x, y, s.w, s.h, 3); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#4b5361'; ctx.stroke();
-      ctx.fillStyle = '#5d6573';
-      for (const [rx, ry] of [[4, 4], [s.w - 4, 4], [4, s.h - 4], [s.w - 4, s.h - 4]]) { ctx.beginPath(); ctx.arc(x + rx, y + ry, 1.8, 0, Math.PI * 2); ctx.fill(); }
-      ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 6, y + s.h - 8); ctx.lineTo(x + s.w - 10, y + 8); ctx.stroke();
-    }
-    ctx.restore();
-  }
-  // 墙这一层（墙后、人、墙、钢板）。ghost：躲的人 / 揭晓时看的半透明墙。
-  function drawWallLayer(ctx, v, { ghost, showBody }) {
-    const map = MAPS[v.map];
-    drawBehind(ctx, ghost);
-    const body = v.seat === v.hider && me && v.phase !== 'reveal' && v.phase !== 'over' ? me : v.body;
-    if (showBody && body) drawDummy(ctx, body, v.hider === v.seat ? SEAT_COLOR.me : SEAT_COLOR.rival, { flash: hitFlash });
+  function drawBody(ctx, v, now) {
+    const own = v.seat === v.hider && me && v.phase !== 'reveal' && v.phase !== 'over';
+    if (!own && !v.body) { seenX = null; return null; }
+    // 联机时对方的位置一格一格地来：透过洞口看到的人平滑跟过去，不一跳一跳
+    if (!own) { const x = v.body.x; seenX = seenX === null || driver.local || Math.abs(x - seenX) > 40 ? x : seenX + (x - seenX) * 0.25; }
+    const body = own ? me : { ...v.body, x: seenX };
+    const fall = downAt && now > downAt ? Math.min(1, (now - downAt) / 480) ** 2 : 0;
     ctx.save();
-    ctx.globalAlpha = ghost ? 0.5 : 1;
-    ctx.drawImage(wallImage(v), 0, TOP, WALL.W, WALL.H);
+    ctx.translate(sx(body.x), L.gy); ctx.scale(L.s, L.s);
+    drawDummy(ctx, body, v.hider === v.seat ? SEATS.me : SEATS.rival, { step: gait, moving: moving > 0, flash: hitFlash, squash: hitFlash * 0.6, fall, scared: hitFlash > 0 || fall > 0 || threatened(body) || exposedParts(body, v.holes, MAPS[v.map]).length > 0 });
     ctx.restore();
-    if (ghost) {
-      // 透视时把洞和窗口描亮：这些地方会被看见
-      ctx.save();
-      ctx.strokeStyle = '#fff8c8'; ctx.lineWidth = 1.6; ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = 6;
-      for (const h of v.holes) { ctx.beginPath(); ctx.arc(sx(h.x), sy(h.y), h.r, 0, Math.PI * 2); ctx.stroke(); }
-      for (const w of map.windows) ctx.strokeRect(sx(w.x), sy(w.y + w.h), w.w, w.h);
+    return body;
+  }
+  const topOf = (body) => Math.max(...bodyParts(body).map((p) => p.y + (p.r ?? p.h)));
+  const threatened = (body) => Boolean(rivalAim && body && bodyParts(body).some((p) => {
+    const cx = p.kind === 'circle' ? p.x : clamp(rivalAim.x, p.x, p.x + p.w), cy = p.kind === 'circle' ? p.y : clamp(rivalAim.y, p.y, p.y + p.h);
+    return Math.hypot(rivalAim.x - cx, rivalAim.y - cy) < (p.r ?? 0) + 16;
+  }));
+  function drawOutside(ctx, v, now, showBody) {
+    const map = MAPS[v.map], top = L.gy - WALL.H * L.s, w = WALL.W * L.s, h = WALL.H * L.s;
+    ctx.drawImage(backdrop('out', map), 0, 0, L.W, L.view.h);
+    ctx.drawImage(roomBehind(map.style), L.ox, top, w, h);
+    if (showBody) drawBody(ctx, v, now);
+    ctx.drawImage(wallImage(v), L.ox, top, w, h);
+    ctx.fillStyle = '#05030a66'; ctx.fillRect(L.ox, L.gy - 1.5 * L.s, w, 3 * L.s);
+    paintLamps(ctx, L, map, 0.93 + Math.sin(now / 130) * 0.03 + Math.sin(now / 47) * 0.02);
+    motes(ctx, now, THEMES[map.style].accent, top);
+  }
+  function motes(ctx, now, color, top) {
+    if (calm()) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = color;
+    for (let i = 0; i < 16; i += 1) {
+      const x = (hash(i, 1) * L.W + now * (0.004 + hash(i, 2) * 0.008)) % L.W, y = top - 30 + hash(i, 3) * (L.view.h - top + 20) + Math.sin(now / 900 + i) * 8;
+      ctx.globalAlpha = 0.16 + 0.34 * (0.5 + 0.5 * Math.sin(now / 420 + i * 2.1));
+      ctx.beginPath(); ctx.arc(x, y, 0.8 + hash(i, 4) * 1.1, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawInside(ctx, v, now) {
+    const map = MAPS[v.map];
+    ctx.drawImage(backdrop('in', map), 0, 0, L.W, L.view.h);
+    paintOpenings(ctx, L, map, v.holes, now);
+    const body = drawBody(ctx, v, now);
+    // 人挡住的洞口再描一圈：自己挡在哪个洞前面一眼就能看见
+    if (body) {
+      ctx.save(); ctx.strokeStyle = '#fff2b8b0'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+      for (const h of v.holes) if (Math.abs(h.x - body.x) < 60) { ctx.beginPath(); ctx.arc(sx(h.x), sy(h.y), h.r * L.s, 0, TAU); ctx.stroke(); }
+      for (const w of map.windows) if (Math.abs(w.x + w.w / 2 - body.x) < 80) ctx.strokeRect(sx(w.x), sy(w.y + w.h), w.w * L.s, w.h * L.s);
       ctx.restore();
     }
-    drawSteel(ctx, map, ghost ? 0.6 : 1);
   }
-  function drawLaser(ctx, now) {
-    if (laser === null) return;
-    const x = sx(laser), pulse = 0.75 + Math.sin(now / 90) * 0.25;
-    const g = ctx.createLinearGradient(x - 22, 0, x + 22, 0);
-    g.addColorStop(0, '#ff304000'); g.addColorStop(0.5, `rgba(255,48,64,${0.38 * pulse})`); g.addColorStop(1, '#ff304000');
-    ctx.fillStyle = g; ctx.fillRect(x - 22, TOP - 6, 44, WALL.H + 6);
-    ctx.fillStyle = `rgba(255,70,80,${0.9 * pulse})`; ctx.fillRect(x - 1, TOP - 6, 2, WALL.H + 6);
-    ctx.beginPath(); ctx.moveTo(x, TOP - 4); ctx.lineTo(x - 7, TOP - 16); ctx.lineTo(x + 7, TOP - 16); ctx.closePath(); ctx.fill();
-    if (me && Math.abs(laser - me.x) < 34) text(ctx, '！', sx(me.x), sy(me.pose === 'stand' ? 134 : me.pose === 'crouch' ? 100 : 40), { size: 20, color: '#ff3b4b', shadow: '#00000066' });
-  }
-  // 躲的人从洞或窗口露出来了：头顶冒一个提醒
-  function drawExposed(ctx, v, now) {
-    if (!me || !exposedParts(me, v.holes, MAPS[v.map]).length) return;
-    const top = { stand: 128, crouch: 94, prone: 34 }[me.pose] ?? 128;
-    const x = clamp(sx(me.x), 40, W - 40), y = sy(top) - 6 - Math.sin(now / 160) * 2;
-    roundRect(ctx, x - 34, y - 11, 68, 22, 11); ctx.fillStyle = '#ff4757e6'; ctx.fill();
-    text(ctx, '露出来了', x, y + 1, { size: 11, color: '#fff' });
-  }
-  function drawScope(ctx, v, now) {
-    const ax = sx(aim.x), ay = sy(aim.y) - recoil * 10;
-    // 雾：瞄准镜以外几乎看不清
-    ctx.save();
-    ctx.beginPath(); ctx.rect(0, SCENE.y, W, SCENE.h); ctx.arc(ax, ay, SCOPE_R, 0, Math.PI * 2, true);
-    ctx.fillStyle = 'rgba(22,26,44,0.84)'; ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.beginPath(); ctx.arc(ax, ay, SCOPE_R, 0, Math.PI * 2); ctx.clip();
-    ctx.translate(ax, ay); ctx.scale(ZOOM, ZOOM); ctx.translate(-sx(aim.x), -sy(aim.y));
-    drawSky(ctx, now);
-    drawWallLayer(ctx, v, { ghost: false, showBody: true });
-    drawGround(ctx);
-    ctx.restore();
-    ctx.save();
-    ctx.lineWidth = 6; ctx.strokeStyle = '#101320'; ctx.beginPath(); ctx.arc(ax, ay, SCOPE_R + 2, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 1.2; ctx.strokeStyle = '#000000b0';
-    ctx.beginPath(); ctx.moveTo(ax - SCOPE_R, ay); ctx.lineTo(ax - 6, ay); ctx.moveTo(ax + 6, ay); ctx.lineTo(ax + SCOPE_R, ay);
-    ctx.moveTo(ax, ay - SCOPE_R); ctx.lineTo(ax, ay - 6); ctx.moveTo(ax, ay + 6); ctx.lineTo(ax, ay + SCOPE_R); ctx.stroke();
-    ctx.fillStyle = '#ff3346'; ctx.beginPath(); ctx.arc(ax, ay, 1.8, 0, Math.PI * 2); ctx.fill();
-    for (let k = -3; k <= 3; k += 1) if (k) { ctx.fillStyle = '#000000a0'; ctx.fillRect(ax + k * 14 - 0.8, ay - 3, 1.6, 6); ctx.fillRect(ax - 3, ay + k * 14 - 0.8, 6, 1.6); }
-    ctx.restore();
-  }
-  function drawFx(ctx, now, dt) {
-    fx = fx.filter((f) => now - f.at < f.life);
-    for (const f of fx) {
-      const t = (now - f.at) / f.life;
-      if (f.kind === 'label') { text(ctx, f.text, f.x, f.y - t * 26, { size: f.text.length > 2 ? 18 : 16, color: f.color, shadow: '#000000aa' }); continue; }
-      f.vy += 260 * dt; f.x += f.vx * dt; f.y += f.vy * dt;
-      ctx.globalAlpha = 1 - t;
-      ctx.fillStyle = f.kind === 'spark' ? '#ffd84a' : '#8a5a3c';
-      ctx.fillRect(f.x - 1.5, f.y - 1.5, f.kind === 'spark' ? 2 : 3, f.kind === 'spark' ? 2 : 3);
-      ctx.globalAlpha = 1;
-    }
-  }
-  function hpBar(ctx, x, y, w, name, hp, palette, right) {
-    roundRect(ctx, x, y, w, 40, 12); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = '#dfe3ef'; ctx.stroke();
-    text(ctx, name, right ? x + w - 10 : x + 10, y + 12, { size: 11, color: '#5a6080', align: right ? 'right' : 'left' });
-    text(ctx, `${hp}`, right ? x + 10 : x + w - 10, y + 12, { size: 12, color: palette[2], align: right ? 'left' : 'right' });
-    roundRect(ctx, x + 8, y + 22, w - 16, 10, 5); ctx.fillStyle = '#eceef6'; ctx.fill();
-    const fw = (w - 16) * hp / RULES.HP;
-    if (fw > 0) { roundRect(ctx, right ? x + 8 + (w - 16) - fw : x + 8, y + 22, fw, 10, 5); ctx.fillStyle = palette[0]; ctx.fill(); }
-  }
-  function drawHud(ctx, v) {
-    const g = ctx.createLinearGradient(0, 0, 0, SCENE.y);
-    g.addColorStop(0, '#f4f6fc'); g.addColorStop(1, '#e9ecf7');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, SCENE.y);
-    hpBar(ctx, 10, 10, 140, '你', v.hp[v.seat], SEAT_COLOR.me, false);
-    hpBar(ctx, W - 150, 10, 140, rivalName(), v.hp[1 - v.seat], SEAT_COLOR.rival, true);
-    text(ctx, `${Math.max(1, v.turn)}/${v.turns}`, W / 2, 24, { size: 15, color: '#3a3f5c' });
-    text(ctx, '回合', W / 2, 41, { size: 10, color: '#8d93b8', weight: 700 });
-    const role = roleOf(v);
-    let line = '', tone = '#3a3f5c';
-    const sec = Math.ceil(v.left / 1000);
-    if (v.phase === 'ready') line = '等待开局……';
-    else if (v.phase === 'hide') line = role === 'sniper' ? `对手正在藏 · ${sec}` : `快藏好！ · ${sec}`;
-    else if (v.phase === 'aim') { line = role === 'sniper' ? `开枪！ · ${sec}` : `小心红光 · ${sec}`; tone = sec <= 3 ? '#e5484d' : '#3a3f5c'; }
-    else if (v.phase === 'reveal') line = lastLine(v);
-    else line = v.winner === null ? '平局' : v.winner === v.seat ? '你赢了！' : `${rivalName()}赢了`;
-    roundRect(ctx, 10, 58, MUTE.x - 18, 34, 12); ctx.fillStyle = role === 'sniper' ? '#fff1f1' : '#ecfbfd'; ctx.fill();
-    text(ctx, role === 'sniper' ? '◎ 狙击' : '◌ 躲藏', 22, 75, { size: 13, color: role === 'sniper' ? '#c9303b' : '#13808c', align: 'left' });
-    text(ctx, line, 92, 75, { size: 13, color: tone, align: 'left' });
-    if (role === 'sniper' && v.phase !== 'reveal' && v.phase !== 'over') {
-      for (let i = 0; i < RULES.BULLETS; i += 1) {
-        const bx = MUTE.x - 26 - i * 12, on = i < v.bullets;
-        roundRect(ctx, bx, 66, 7, 18, 3.5); ctx.fillStyle = on ? '#e1a13a' : '#d6d9e4'; ctx.fill();
-        if (on) { ctx.fillStyle = '#b06d16'; ctx.fillRect(bx, 79, 7, 5); }
+  // 对方的准星和刚才走过的路。躲藏阶段还不能开枪，用橙色；开枪阶段变红。
+  function drawRivalAim(ctx, v, now) {
+    if (!rivalAim) return;
+    const hot = v.phase === 'aim', color = hot ? '#ff3350' : '#ffb03a', k = Math.sqrt(L.s);
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const path = [...trail, { ...rivalAim, t: now }];
+    for (const [width, alpha, tint] of [[11, 0.22, color], [4, 0.95, color], [1.3, 0.9, '#fff1e6']]) {
+      ctx.strokeStyle = tint;
+      for (let i = 1; i < path.length; i += 1) {
+        const life = Math.max(0, 1 - (now - path[i].t) / TRAIL_MS);
+        ctx.globalAlpha = alpha * life ** 1.3; ctx.lineWidth = width * k * (0.3 + 0.7 * life);
+        ctx.beginPath(); ctx.moveTo(sx(path[i - 1].x), sy(path[i - 1].y)); ctx.lineTo(sx(path[i].x), sy(path[i].y)); ctx.stroke();
       }
     }
-    roundRect(ctx, MUTE.x, MUTE.y, MUTE.w, MUTE.h, 9); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#dfe3ef'; ctx.stroke();
-    text(ctx, sound.on ? '🔊' : '🔇', MUTE.x + MUTE.w / 2, MUTE.y + MUTE.h / 2 + 1, { size: 14 });
+    const x = sx(rivalAim.x), y = sy(rivalAim.y), r = (13 + (hot ? Math.sin(now / 90) * 1.2 : 0)) * k;
+    ctx.globalAlpha = 1;
+    const halo = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4); halo.addColorStop(0, `${color}99`); halo.addColorStop(1, `${color}00`);
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, TAU); ctx.fill();
+    for (const [lw, c] of [[4.4, '#1a060caa'], [2, color]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * r * 0.55, y + dy * r * 0.55); ctx.lineTo(x + dx * r * 1.5, y + dy * r * 1.5); }
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 2 * k, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  // 头顶提醒：从洞或窗口露出来了 / 被准星对上了
+  function drawAlert(ctx, v, now) {
+    if (!me) return;
+    const shown = exposedParts(me, v.holes, MAPS[v.map]).length > 0, aimed = v.phase === 'aim' && threatened(me);
+    if (!shown && !aimed) return;
+    const label = aimed ? '被瞄准了！' : '露出来了', w = 78;
+    const x = clamp(sx(me.x), w / 2 + 6, L.W - w / 2 - 6), y = Math.max(L.wide ? 98 : 104, sy(topOf(me) + 14) - Math.sin(now / 130) * 2);
+    ctx.save(); ctx.shadowColor = '#000a'; ctx.shadowBlur = 8;
+    ctx.fillStyle = aimed ? '#f12c48' : '#e8802a'; roundRect(ctx, x - w / 2, y - 12, w, 23, 7); ctx.fill();
+    ctx.shadowBlur = 0; ctx.beginPath(); ctx.moveTo(x - 5, y + 10); ctx.lineTo(x + 5, y + 10); ctx.lineTo(x, y + 17); ctx.fill(); ctx.restore();
+    text(ctx, label, x, y, { size: 12 });
+  }
+  function drawScope(ctx, v, now) {
+    const ax = sx(aim.x), ay = sy(aim.y) - recoil * 12, R = L.scope;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, L.W, L.view.h); ctx.arc(ax, ay, R, 0, TAU, true);
+    ctx.fillStyle = '#060914a8'; ctx.fill(); ctx.restore();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ax, ay, R, 0, TAU); ctx.clip();
+    ctx.translate(ax, ay); ctx.scale(ZOOM, ZOOM); ctx.translate(-sx(aim.x), -sy(aim.y));
+    drawOutside(ctx, v, now, true);
+    drawFx(ctx, now);
+    ctx.restore();
+    ctx.save();
+    // 镜片：四周压暗、冷色边、一道反光
+    let g = ctx.createRadialGradient(ax, ay, R * 0.55, ax, ay, R); g.addColorStop(0, '#02061000'); g.addColorStop(0.8, '#02061066'); g.addColorStop(1, '#020610ee');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ax, ay, R, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#9fe8ff30'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(ax, ay, R * 0.88, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
+    g = ctx.createLinearGradient(ax - R, ay - R, ax + R, ay + R); g.addColorStop(0, '#79839a'); g.addColorStop(0.3, '#262c3b'); g.addColorStop(0.7, '#0c0f18'); g.addColorStop(1, '#4b5468');
+    ctx.strokeStyle = '#04060c'; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(ax, ay, R + 4, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = g; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(ax, ay, R + 4, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(ax, ay, R + 7, 0, TAU); ctx.stroke();
+    // 分划：先垫一层亮边，砖墙和夜空上都看得清
+    for (const [c, extra] of [['#ffffff38', 1.6], ['#05070c', 0]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = 1 + extra; ctx.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        ctx.moveTo(ax + dx * 7, ay + dy * 7); ctx.lineTo(ax + dx * R, ay + dy * R);
+        for (let k = 1; k <= 3; k += 1) { const d = k * R * 0.2 + 4; ctx.moveTo(ax + dx * d - dy * 4, ay + dy * d - dx * 4); ctx.lineTo(ax + dx * d + dy * 4, ay + dy * d + dx * 4); }
+      }
+      ctx.stroke();
+      ctx.lineWidth = 3 + extra; ctx.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]]) { ctx.moveTo(ax + dx * R * 0.76, ay + dy * R * 0.76); ctx.lineTo(ax + dx * R, ay + dy * R); } ctx.stroke();
+    }
+    ctx.shadowColor = '#ff2b45'; ctx.shadowBlur = 7; ctx.fillStyle = '#ff4a5e'; ctx.beginPath(); ctx.arc(ax, ay, 2.1, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  function stepFx(now, dt) {
+    fx = fx.filter((f) => now - f.at < f.life);
+    for (const f of fx) {
+      if (f.vx === undefined) continue;
+      f.vy -= (f.kind === 'smoke' ? 0 : f.kind === 'shell' ? 420 : 260) * dt; f.x += f.vx * dt; f.y += f.vy * dt;
+      if ((f.kind === 'chip' || f.kind === 'spark') && f.y < 0) { f.y = 0; f.vy *= -0.3; f.vx *= 0.6; }
+    }
+  }
+  function drawFx(ctx, now) {
+    for (const f of fx) {
+      const t = (now - f.at) / f.life, x = sx(f.x), y = sy(f.y);
+      ctx.save();
+      if (f.kind === 'label') {
+        const pop = 1 + Math.max(0, 0.18 - t) * 3; ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+        ctx.translate(x, y - t * 26 * L.s); ctx.scale(pop, pop); ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = `900 ${f.big ? 30 : 21}px Manrope, system-ui, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = '#1a0710'; ctx.strokeText(f.text, 0, 0); ctx.fillStyle = f.color; ctx.fillText(f.text, 0, 0);
+      } else if (f.kind === 'smoke') {
+        const r = f.r * L.s * (0.6 + t * 1.6), g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, '#d8cbc0'); g.addColorStop(1, '#d8cbc000');
+        ctx.globalAlpha = 0.42 * (1 - t); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      } else if (f.kind === 'ring') {
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - t; const r = (6 + t * 26) * L.s, g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, '#fff3c0'); g.addColorStop(0.4, '#ff9d3d99'); g.addColorStop(1, '#ff6a2a00'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      } else if (f.kind !== 'shell') {
+        ctx.globalAlpha = 1 - t * t; ctx.translate(x, y); ctx.rotate(f.turn + t * 9); const r = f.r * L.s;
+        if (f.kind === 'spark') { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = '#ffd96a'; ctx.fillRect(-r * 2, -0.6, r * 4, 1.2); } else { ctx.fillStyle = f.r > 2 ? '#c78a62' : '#7c4d38'; ctx.fillRect(-r, -r * 0.7, r * 2, r * 1.4); }
+      }
+      ctx.restore();
+    }
+  }
+  // 抛出的弹壳：在画面坐标里，从开火键旁边蹦出来
+  function drawShells(ctx, now) {
+    for (const f of fx) if (f.kind === 'shell') {
+      const t = (now - f.at) / f.life; ctx.save(); ctx.globalAlpha = Math.min(1, (1 - t) * 4);
+      ctx.translate((L.wide ? L.W - 130 : L.W * 0.62) - f.x, (L.wide ? L.H - 40 : L.gy + 6) - f.y); ctx.rotate(t * 14); cartridge(ctx, -3, -8, 1, false); ctx.restore();
+    }
+  }
+
+  // ---- 画面：HUD 和按键 ----
+  const FACE = 'Manrope, system-ui, sans-serif';
+  function glass(ctx, x, y, w, h, r, { fill = '#0b1122d9', line = '#ffffff24' } = {}) {
+    roundRect(ctx, x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = line; ctx.stroke();
+  }
+  // 子弹：弹头 + 弹壳，打掉的只剩轮廓
+  function cartridge(ctx, x, y, k = 1, tip = true, on = true) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+    ctx.beginPath(); ctx.moveTo(0, 16); ctx.lineTo(0, 6); if (tip) ctx.quadraticCurveTo(0.4, 1.5, 3, 0); else ctx.lineTo(0, 5); ctx[tip ? 'quadraticCurveTo' : 'lineTo'](...(tip ? [5.6, 1.5, 6, 6] : [6, 5])); ctx.lineTo(6, 16); ctx.closePath();
+    if (!on) { ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore(); return; }
+    const g = ctx.createLinearGradient(0, 0, 6, 0); g.addColorStop(0, '#a86a1c'); g.addColorStop(0.35, '#ffe39a'); g.addColorStop(1, '#a4651a'); ctx.fillStyle = g; ctx.fill();
+    if (tip) { ctx.fillStyle = '#c65a34'; ctx.beginPath(); ctx.moveTo(0, 6); ctx.quadraticCurveTo(0.4, 1.5, 3, 0); ctx.quadraticCurveTo(5.6, 1.5, 6, 6); ctx.fill(); }
+    ctx.fillStyle = '#0005'; ctx.fillRect(0, 14, 6, 0.9); ctx.restore();
+  }
+  function fighter(ctx, v, seat, right) {
+    const w = L.hudW, h = 44, y = 9, x = right ? L.W - w - 9 : 9, mine = seat === v.seat, pal = mine ? SEATS.me : SEATS.rival, hp = v.hp[seat];
+    const sniping = seat === v.sniper;
+    glass(ctx, x, y, w, h, 12, { line: `${pal.base}88` });
+    const cx = right ? x + w - 23 : x + 23, cy = y + h / 2;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, 17, 0, TAU); const bg = ctx.createLinearGradient(0, y, 0, y + h); bg.addColorStop(0, pal.dark); bg.addColorStop(1, '#0a0e1a'); ctx.fillStyle = bg; ctx.fill(); ctx.clip();
+    ctx.translate(cx, cy + 108 * 1.25 + 3); ctx.scale(1.25, 1.25); drawDummy(ctx, { x: 0, pose: 'stand', face: right ? -1 : 1 }, pal, { scared: hp <= 30 }); ctx.restore();
+    ctx.strokeStyle = pal.base; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(cx, cy, 17, 0, TAU); ctx.stroke();
+    const bx = right ? x + 10 : x + 47, bw = w - 57, name = mine ? '你' : online ? '对手' : L.wide ? `电脑·${BOT_LEVELS[level].label}` : '电脑';
+    text(ctx, name, right ? bx + bw : bx, y + 14, { size: 12, align: right ? 'right' : 'left', font: FACE });
+    ctx.font = `800 12px ${FACE}`; const nw = ctx.measureText(name).width + 6, tag = sniping ? '狙' : '躲';
+    const tx = right ? bx + bw - nw - 17 : bx + nw; roundRect(ctx, tx, y + 7, 17, 14, 4); ctx.fillStyle = sniping ? '#e23c50' : '#2c7f97'; ctx.fill(); text(ctx, tag, tx + 8.5, y + 14.5, { size: 9.5 });
+    text(ctx, `${hp}`, right ? bx : bx + bw, y + 14, { size: 15, weight: 900, color: hp <= 30 ? '#ff7a86' : '#fff', align: right ? 'left' : 'right' });
+    // 十格血条，每格 10 点
+    const gap = 2, cw = (bw - gap * 9) / 10;
+    for (let i = 0; i < 10; i += 1) {
+      const k = right ? 9 - i : i, full = hp > i * 10; roundRect(ctx, bx + k * (cw + gap), y + 26, cw, 9, 2);
+      if (full) { const g = ctx.createLinearGradient(0, y + 26, 0, y + 35); g.addColorStop(0, hp <= 30 ? '#ffb0a6' : pal.light); g.addColorStop(0.45, hp <= 30 ? '#f2384e' : pal.base); g.addColorStop(1, hp <= 30 ? '#8f1c30' : pal.dark); ctx.fillStyle = g; } else ctx.fillStyle = '#ffffff17';
+      ctx.fill();
+    }
+  }
+  function drawHud(ctx, v) {
+    const role = roleOf(v), cx = L.W / 2, cy = 31, R = L.wide ? 26 : 23, sec = Math.ceil(v.left / 1000), timed = v.phase === 'hide' || v.phase === 'aim';
+    const shade = ctx.createLinearGradient(0, 0, 0, 110); shade.addColorStop(0, '#050814cc'); shade.addColorStop(1, '#05081400'); ctx.fillStyle = shade; ctx.fillRect(0, 0, L.W, 110);
+    fighter(ctx, v, v.seat, false); fighter(ctx, v, 1 - v.seat, true);
+    // 中间的倒计时环
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = '#0b1122f0'; ctx.fill(); ctx.strokeStyle = '#ffffff1f'; ctx.lineWidth = 4; ctx.stroke();
+    const urgent = timed && sec <= 3, tone = urgent ? '#ff4358' : v.phase === 'aim' ? '#ff9f43' : '#5fe0ee';
+    if (timed) { ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(v.left / phaseMs[v.phase], 0, 1)); ctx.strokeStyle = tone; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
+    text(ctx, timed ? `${sec}` : '—', cx, cy - 3, { size: 20, weight: 900, color: urgent ? '#ff7a88' : '#fff' });
+    text(ctx, `${Math.max(1, v.turn)}/${v.turns}`, cx, cy + 13, { size: 8.5, color: '#a9b4d0' });
+    let line = '';
+    if (v.phase === 'ready') line = '等待开局……';
+    else if (v.phase === 'hide') line = role === 'sniper' ? (v.body ? '看到人了，记住位置！' : '对手正在藏，盯住窗口和破洞') : '快藏好！盯住对方的准星';
+    else if (v.phase === 'aim') line = role === 'sniper' ? '开枪！' : '躲开红色准星';
+    else if (v.phase === 'reveal') line = lastLine(v);
+    else line = v.winner === null ? '平局' : v.winner === v.seat ? '你赢了！' : `${rivalName()}赢了`;
+    // 状态条：身份 + 提示 + 子弹
+    const ammo = role === 'sniper' && timed;
+    ctx.font = `800 12px ${FACE}`;
+    const w = ctx.measureText(line).width + 24 + (ammo ? 44 : 0), y = 61, x = L.wide ? cx - w / 2 : 10;
+    glass(ctx, x, y, w, 26, 13, { fill: role === 'sniper' ? '#3a1224e0' : '#0d3140e0', line: role === 'sniper' ? '#ff6a7c66' : '#5fe0ee66' });
+    text(ctx, line, x + 12, y + 13.5, { size: 12, align: 'left' });
+    if (ammo) for (let i = 0; i < RULES.BULLETS; i += 1) cartridge(ctx, x + w - 44 + i * 12, y + 5, 1, true, i < v.bullets);
+    speaker(ctx);
+  }
+  function speaker(ctx) {
+    const { x, y, w, h } = L.mute; glass(ctx, x, y, w, h, 9);
+    ctx.save(); ctx.translate(x + w / 2 - 1, y + h / 2); ctx.fillStyle = ctx.strokeStyle = sound.on ? '#e9f0ff' : '#8b95b0'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-8, -3); ctx.lineTo(-4.5, -3); ctx.lineTo(0, -7); ctx.lineTo(0, 7); ctx.lineTo(-4.5, 3); ctx.lineTo(-8, 3); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); if (sound.on) { ctx.arc(1, 0, 4.4, -0.9, 0.9); ctx.moveTo(6.2, -6); ctx.arc(1, 0, 8, -0.85, 0.85); } else { ctx.moveTo(4, -3.5); ctx.lineTo(10, 3.5); ctx.moveTo(10, -3.5); ctx.lineTo(4, 3.5); } ctx.stroke(); ctx.restore();
   }
   function lastLine(v) {
     const l = v.last;
@@ -628,51 +615,75 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     return mine ? '时间到，换边' : '对手没开枪，换边';
   }
   function drawControls(ctx, v) {
-    ctx.fillStyle = '#f4f6fc'; ctx.fillRect(0, SCENE.y + SCENE.h, W, H - SCENE.y - SCENE.h);
     const role = roleOf(v), live = v.status === 'playing' && (v.phase === 'hide' || v.phase === 'aim');
+    if (!L.wide) {
+      const g = ctx.createLinearGradient(0, L.panel, 0, L.H); g.addColorStop(0, '#1b2440'); g.addColorStop(1, '#0a0e1c'); ctx.fillStyle = g; ctx.fillRect(0, L.panel, L.W, L.H - L.panel);
+      ctx.fillStyle = THEMES[MAPS[v.map].style].accent; ctx.globalAlpha = 0.75; ctx.fillRect(0, L.panel, L.W, 2); ctx.globalAlpha = 1; ctx.fillStyle = '#ffffff14'; ctx.fillRect(0, L.panel + 2, L.W, 1);
+    } else { const g = ctx.createLinearGradient(0, L.H - 90, 0, L.H); g.addColorStop(0, '#05081400'); g.addColorStop(1, '#050814d0'); ctx.fillStyle = g; ctx.fillRect(0, L.H - 90, L.W, 90); }
     ctx.save();
-    ctx.globalAlpha = live ? 1 : 0.45;
-    if (role === 'sniper') {
-      roundRect(ctx, PAD.x, PAD.y, PAD.w, PAD.h, 18); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#dfe3ef'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#d5d9e8';
-      for (let i = 1; i < 6; i += 1) for (let j = 1; j < 6; j += 1) { ctx.beginPath(); ctx.arc(PAD.x + i * PAD.w / 6, PAD.y + j * PAD.h / 6, 1.6, 0, Math.PI * 2); ctx.fill(); }
-      text(ctx, '按住拖动', PAD.x + PAD.w / 2, PAD.y + PAD.h / 2 - 9, { size: 14, color: '#5a6080' });
-      text(ctx, '移动准星', PAD.x + PAD.w / 2, PAD.y + PAD.h / 2 + 11, { size: 12, color: '#8d93b8', weight: 700 });
-      const ready = v.phase === 'aim' && v.bullets > 0;
-      const g = ctx.createRadialGradient(FIRE.x - 16, FIRE.y - 18, 6, FIRE.x, FIRE.y, FIRE.r);
-      g.addColorStop(0, ready ? '#ff8a8a' : '#e2e4ec'); g.addColorStop(1, ready ? '#d62f3d' : '#b9bdcc');
-      ctx.beginPath(); ctx.arc(FIRE.x, FIRE.y + 4, FIRE.r, 0, Math.PI * 2); ctx.fillStyle = ready ? '#8f1d27' : '#9ea3b5'; ctx.fill();
-      ctx.beginPath(); ctx.arc(FIRE.x, FIRE.y, FIRE.r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
-      text(ctx, '开火', FIRE.x, FIRE.y - 4, { size: 20, color: '#fff', shadow: '#00000055' });
-      text(ctx, `剩 ${v.bullets} 发`, FIRE.x, FIRE.y + 18, { size: 11, color: '#ffffffd0', weight: 700 });
-      text(ctx, v.phase === 'hide' ? '对手藏好前不能开枪，先看看洞里有没有动静' : '键鼠：鼠标在墙上瞄准、点一下开火 · 方向键微调、空格开火', W / 2, 600, { size: 10.5, color: '#8d93b8', weight: 700 });
-    } else {
-      const cool = me?.cool ?? 0;
-      for (const b of POSE_BTN) {
-        const on = me?.pose === b.pose;
-        roundRect(ctx, b.x, b.y, b.w, b.h, 14); ctx.fillStyle = on ? '#2fc4d6' : '#ffffff'; ctx.fill(); ctx.strokeStyle = on ? '#16808c' : '#dfe3ef'; ctx.lineWidth = 1.2; ctx.stroke();
-        poseIcon(ctx, b.pose, b.x + 26, b.y + b.h / 2 + 2, on ? '#ffffff' : '#5a6080');
-        text(ctx, POSE_NAMES[b.pose], b.x + 66, b.y + 24, { size: 17, color: on ? '#fff' : '#3a3f5c' });
-        text(ctx, { stand: '跑得快', crouch: '中速', prone: '爬得慢' }[b.pose], b.x + 66, b.y + 46, { size: 10, color: on ? '#e6fbff' : '#8d93b8', weight: 700 });
-        if (cool > 0 && !on) { roundRect(ctx, b.x, b.y, b.w, b.h, 14); ctx.fillStyle = '#ffffff99'; ctx.fill(); }
-      }
-      for (const b of MOVE_BTN) {
-        const held = [...holds.values()].includes(b.dir) || (b.dir < 0 ? keys.has('arrowleft') || keys.has('a') : keys.has('arrowright') || keys.has('d'));
-        roundRect(ctx, b.x, b.y + (held ? 3 : 0), b.w, b.h, 18); ctx.fillStyle = held ? '#dff6f9' : '#ffffff'; ctx.fill(); ctx.strokeStyle = '#dfe3ef'; ctx.stroke();
-        const cx = b.x + b.w / 2, cy = b.y + b.h / 2 + (held ? 3 : 0);
-        ctx.fillStyle = '#2fc4d6';
-        ctx.beginPath(); ctx.moveTo(cx + b.dir * 22, cy); ctx.lineTo(cx - b.dir * 14, cy - 22); ctx.lineTo(cx - b.dir * 14, cy + 22); ctx.closePath(); ctx.fill();
-      }
-      text(ctx, '按住 ◀ ▶ 或在墙上拖动 · 键盘 ←→ 移动、1 2 3 换姿势', W / 2, 600, { size: 10.5, color: '#8d93b8', weight: 700 });
-    }
+    ctx.globalAlpha = live ? 1 : 0.4;
+    if (role === 'sniper') drawTrigger(ctx, v); else drawMoves(ctx);
     ctx.restore();
-    text(ctx, `${MAPS[v.map].name} · ${online ? '联机对战' : `对电脑（${BOT_LEVELS[level].label}）`}`, W / 2, 622, { size: 10.5, color: '#b0b5cc', weight: 700 });
+    const where = `${MAPS[v.map].name} · ${online ? '联机对战' : `对电脑（${BOT_LEVELS[level].label}）`}`;
+    if (L.wide) text(ctx, where, 14, 68, { size: 11, color: '#e4eaff', align: 'left', shadow: '#000c' });
+    else text(ctx, where, L.W / 2, L.H - 11, { size: 10.5, color: '#8b97b8' });
   }
-  function poseIcon(ctx, pose, x, y, color) {
-    ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    if (pose === 'stand') { ctx.beginPath(); ctx.arc(x, y - 16, 5, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x, y + 6); ctx.moveTo(x, y + 6); ctx.lineTo(x - 5, y + 18); ctx.moveTo(x, y + 6); ctx.lineTo(x + 5, y + 18); ctx.stroke(); }
-    else if (pose === 'crouch') { ctx.beginPath(); ctx.arc(x, y - 6, 5, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, y + 1); ctx.lineTo(x, y + 9); ctx.lineTo(x - 7, y + 12); ctx.lineTo(x - 4, y + 18); ctx.moveTo(x, y + 9); ctx.lineTo(x + 7, y + 12); ctx.lineTo(x + 6, y + 18); ctx.stroke(); }
-    else { ctx.beginPath(); ctx.arc(x + 13, y + 12, 5, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(x + 6, y + 14); ctx.lineTo(x - 14, y + 14); ctx.stroke(); }
+  function drawTrigger(ctx, v) {
+    const { x, y, r } = L.fire, ready = v.phase === 'aim' && v.bullets > 0, down = recoil * 4;
+    if (L.pad) {
+      const p = L.pad, touch = drag?.mode === 'aim';
+      glass(ctx, p.x, p.y, p.w, p.h, 18, { fill: '#070b18', line: touch ? '#5fe0ee' : '#ffffff24' });
+      ctx.save(); roundRect(ctx, p.x, p.y, p.w, p.h, 18); ctx.clip(); ctx.strokeStyle = '#5fe0ee1f'; ctx.lineWidth = 1;
+      for (let i = p.x + p.w / 2 % 22; i < p.x + p.w; i += 22) { ctx.beginPath(); ctx.moveTo(i, p.y); ctx.lineTo(i, p.y + p.h); ctx.stroke(); }
+      for (let i = p.y + p.h / 2 % 22; i < p.y + p.h; i += 22) { ctx.beginPath(); ctx.moveTo(p.x, i); ctx.lineTo(p.x + p.w, i); ctx.stroke(); }
+      // 雷达式的小地图：准星现在在墙上哪个位置
+      const mx = p.x + 12 + aim.x / WALL.W * (p.w - 24), my = p.y + p.h - 12 - aim.y / WALL.H * (p.h - 24);
+      ctx.strokeStyle = '#5fe0ee66'; ctx.beginPath(); ctx.moveTo(mx, p.y); ctx.lineTo(mx, p.y + p.h); ctx.moveTo(p.x, my); ctx.lineTo(p.x + p.w, my); ctx.stroke();
+      ctx.strokeStyle = '#8ff0f7'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(mx, my, 9, 0, TAU); ctx.stroke(); ctx.restore();
+      if (!touch) { text(ctx, '按住拖动瞄准', p.x + p.w / 2, p.y + p.h - 16, { size: 13, color: '#dfe8ffd0' }); }
+    }
+    ctx.beginPath(); ctx.arc(x, y + 5, r, 0, TAU); ctx.fillStyle = ready ? '#5e0f1e' : '#1a2032'; ctx.fill();
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.4 + down, r * 0.1, x, y + down, r); g.addColorStop(0, ready ? '#ff9a92' : '#66708a'); g.addColorStop(0.5, ready ? '#e8354c' : '#3c465f'); g.addColorStop(1, ready ? '#a3172f' : '#252d42');
+    ctx.beginPath(); ctx.arc(x, y + down, r, 0, TAU); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = ready ? '#ffc2b8' : '#ffffff30'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y + down, r * 0.8, 0, TAU); ctx.stroke();
+    text(ctx, '开火', x, y + down - r * 0.1, { size: r * 0.42, weight: 900, shadow: '#0007' });
+    text(ctx, ready ? `剩 ${v.bullets} 发` : v.phase === 'hide' ? '等待' : '空仓', x, y + down + r * 0.36, { size: Math.max(9.5, r * 0.2), color: '#ffffffd8' });
+    if (L.wide) text(ctx, touchy ? '按住画面拖动瞄准' : '鼠标瞄准、点击开火 · 方向键微调、空格开火', L.W / 2, L.H - 22, { size: 11, color: '#c7d1ecb8' });
+  }
+  function drawMoves(ctx) {
+    const cool = me?.cool ?? 0;
+    for (const b of L.poses) {
+      const on = me?.pose === b.pose;
+      const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h); g.addColorStop(0, on ? '#36c9de' : '#2a3556'); g.addColorStop(1, on ? '#13788f' : '#161e37');
+      roundRect(ctx, b.x, b.y, b.w, b.h, 13); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = on ? '#b3f7ff' : '#ffffff24'; ctx.lineWidth = on ? 1.6 : 1; ctx.stroke();
+      // 图标就是缩小的木头人，按各姿势的外框居中
+      const parts = bodyParts({ x: 0, pose: b.pose }), x0 = Math.min(...parts.map((p) => p.x - (p.r ?? 0))), x1 = Math.max(...parts.map((p) => p.x + (p.r ?? p.w))), room = b.w * 0.5;
+      const k = Math.min((b.h - 8) / topOf({ x: 0, pose: b.pose }), room / (x1 - x0), 0.72);
+      ctx.save(); ctx.translate(b.x + 4 + room / 2 - (x0 + x1) / 2 * k, b.y + b.h / 2 + topOf({ x: 0, pose: b.pose }) * k / 2); ctx.scale(k, k); drawDummy(ctx, { x: 0, pose: b.pose, face: 1 }, SEATS.me); ctx.restore();
+      const tx = b.x + b.w * 0.75;
+      text(ctx, POSE_NAMES[b.pose], tx, b.y + b.h * 0.38, { size: L.wide ? 14 : 15.5, weight: 900 });
+      text(ctx, { stand: '跑得快', side: '身形窄', bend: '头前探', crouch: '矮一截', curl: '最小', prone: '贴地爬' }[b.pose], tx, b.y + b.h * 0.74, { size: L.wide ? 8.5 : 9.5, color: on ? '#e2fbff' : '#9aa6c8' });
+      if (cool > 0 && !on) { ctx.save(); roundRect(ctx, b.x, b.y, b.w, b.h, 13); ctx.clip(); ctx.fillStyle = '#060914a0'; ctx.fillRect(b.x, b.y, b.w * Math.min(1, cool / RULES.POSE_COOLDOWN), b.h); ctx.restore(); }
+    }
+    for (const b of L.moves) {
+      const held = [...holds.values()].includes(b.dir) || (b.dir < 0 ? keys.has('arrowleft') || keys.has('a') : keys.has('arrowright') || keys.has('d'));
+      roundRect(ctx, b.x, b.y + 4, b.w, b.h - 4, 18); ctx.fillStyle = '#070b17'; ctx.fill();
+      const y = b.y + (held ? 3 : 0), h = b.h - 5, g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, held ? '#36c9de' : '#33406a'); g.addColorStop(1, held ? '#13788f' : '#1a2342');
+      roundRect(ctx, b.x, y, b.w, h, 18); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = held ? '#b3f7ff' : '#ffffff2e'; ctx.lineWidth = 1.2; ctx.stroke();
+      const cx = b.x + b.w / 2, cy = y + h / 2, k = Math.min(1, h / 80);
+      ctx.strokeStyle = held ? '#fff' : '#8ff0f7'; ctx.lineWidth = 7 * k; ctx.lineCap = ctx.lineJoin = 'round';
+      for (const d of [-9, 7]) { ctx.globalAlpha *= d < 0 ? 0.5 : 2; ctx.beginPath(); ctx.moveTo(cx + b.dir * (d - 6) * k, cy - 15 * k); ctx.lineTo(cx + b.dir * (d + 8) * k, cy); ctx.lineTo(cx + b.dir * (d - 6) * k, cy + 15 * k); ctx.stroke(); }
+    }
+  }
+  function drawBanner(ctx, v, now) {
+    if (!turnBanner || now - turnBanner.at > 1700) return;
+    const t = (now - turnBanner.at) / 1700, a = t < 0.12 ? t / 0.12 : t > 0.82 ? (1 - t) / 0.18 : 1, cy = Math.max(L.wide ? 124 : 128, L.gy - 200 * L.s), slide = (1 - Math.min(1, t / 0.12)) * 40;
+    const role = roleOf(v), color = role === 'sniper' ? '#ff5068' : '#4fd9ea';
+    ctx.save(); ctx.globalAlpha = a;
+    const g = ctx.createLinearGradient(0, 0, L.W, 0); g.addColorStop(0, '#070b1800'); g.addColorStop(0.2, '#070b18ee'); g.addColorStop(0.8, '#070b18ee'); g.addColorStop(1, '#070b1800');
+    ctx.fillStyle = g; ctx.fillRect(0, cy - 32, L.W, 64); ctx.fillStyle = color; ctx.globalAlpha = a * 0.8; ctx.fillRect(L.W * 0.2, cy - 32, L.W * 0.6, 1.6); ctx.fillRect(L.W * 0.2, cy + 30.4, L.W * 0.6, 1.6); ctx.globalAlpha = a;
+    text(ctx, turnBanner.text, L.W / 2 - slide, cy - 8, { size: 26, weight: 900, color, shadow: '#000a' });
+    text(ctx, turnBanner.sub, L.W / 2 + slide, cy + 17, { size: 12, color: '#dfe6fa' });
     ctx.restore();
   }
 
@@ -694,7 +705,7 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
       : [{ label: '再来一局', action: () => begin() }, { label: '看看墙', ghost: true, action: () => shell.closeCard() }];
     setTimeout(() => {
       if (!shell.alive) return;
-      shell.card({ title: draw ? '平局' : won ? '你赢了！' : online ? '对手获胜' : '电脑赢了', lines, buttons, tone: won ? 'won' : '' });
+      shell.card({ title: draw ? '平局' : won ? '你赢了！' : online ? '对手获胜' : '电脑赢了', lines, buttons, tone: won ? 'won' : draw ? '' : 'lost' });
     }, 900);
     hud(v);
   }
@@ -704,55 +715,49 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     let v = driver.view(now);
-    if (!v) { ctx.fillStyle = '#f4f6fc'; ctx.fillRect(0, 0, W, H); text(ctx, '正在同步……', W / 2, H / 2, { size: 14, color: '#5a6080' }); shell.poke(200); return; }
+    if (!v) { ctx.fillStyle = '#0a0e1c'; ctx.fillRect(0, 0, L.W, L.H); text(ctx, '正在同步……', L.W / 2, L.H / 2, { size: 14, color: '#a9b4d0' }); shell.poke(200); return; }
     step(now, dt, v);
     v = driver.view(now);
     const role = roleOf(v);
     recoil = Math.max(0, recoil - dt * 6);
     hitFlash = Math.max(0, hitFlash - dt * 2.5);
     shake = Math.max(0, shake - dt * 3);
-    drawHud(ctx, v);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(SCENE.x, SCENE.y, SCENE.w, SCENE.h); ctx.clip();
-    if (shake > 0) ctx.translate((Math.random() - 0.5) * 8 * shake, (Math.random() - 0.5) * 6 * shake);
-    drawSky(ctx, now);
-    const reveal = v.phase === 'reveal' || v.phase === 'over';
-    const ghost = reveal || role === 'hider';
-    // 瞄准阶段狙击的人：底图不画人（雾外看不见），人只在瞄准镜里出现
+    cut = Math.max(0, cut - dt * 4);
+    stepFx(now, dt);
+    // 走路动画：位置在变就迈步
+    const px = role === 'hider' && me ? me.x : v.body?.x ?? null;
+    if (px !== null && shownX !== null && Math.abs(px - shownX) > 0.05) { gait += Math.abs(px - shownX) * 0.16; moving = 0.12; }
+    moving = Math.max(0, moving - dt); shownX = px;
+    const reveal = v.phase === 'reveal' || v.phase === 'over', indoors = role === 'hider' || reveal;
+    if (inside !== null && inside !== indoors) cut = 1;
+    inside = indoors;
+    // 瞄准阶段狙击的人：镜外压暗、不画人，人只在瞄准镜里出现
     const scoped = role === 'sniper' && v.phase === 'aim' && v.status === 'playing';
-    drawWallLayer(ctx, v, { ghost, showBody: !scoped });
-    drawGround(ctx);
-    if (role === 'hider' && v.phase === 'aim') drawLaser(ctx, now);
-    if (role === 'hider' && (v.phase === 'hide' || v.phase === 'aim')) drawExposed(ctx, v, now);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, L.W, L.view.h); ctx.clip();
+    if (shake > 0 && !calm()) ctx.translate((Math.random() - 0.5) * 8 * shake, (Math.random() - 0.5) * 6 * shake);
+    if (indoors) drawInside(ctx, v, now); else drawOutside(ctx, v, now, !scoped);
+    if (role === 'hider' && (v.phase === 'hide' || v.phase === 'aim')) { drawRivalAim(ctx, v, now); drawAlert(ctx, v, now); }
     if (scoped) drawScope(ctx, v, now);
-    else if (role === 'sniper' && v.phase === 'hide') {
-      const ax = sx(aim.x), ay = sy(aim.y);
-      ctx.strokeStyle = '#ff3346c0'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(ax, ay, 10, 0, Math.PI * 2); ctx.moveTo(ax - 16, ay); ctx.lineTo(ax + 16, ay); ctx.moveTo(ax, ay - 16); ctx.lineTo(ax, ay + 16); ctx.stroke();
+    else {
+      if (role === 'sniper' && v.phase === 'hide') {
+        const ax = sx(aim.x), ay = sy(aim.y);
+        for (const [lw, c] of [[4, '#0008'], [1.8, '#ffb03a']]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(ax, ay, 12, 0, TAU); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(ax + dx * 7, ay + dy * 7); ctx.lineTo(ax + dx * 19, ay + dy * 19); } ctx.stroke(); }
+      }
+      drawFx(ctx, now);
     }
-    drawFx(ctx, now, dt);
-    if (now < flashUntil) { ctx.fillStyle = '#fff8e0b0'; ctx.fillRect(0, SCENE.y, W, SCENE.h); }
-    if (turnBanner && now - turnBanner.at < 1600) {
-      const t = (now - turnBanner.at) / 1600, a = t < 0.15 ? t / 0.15 : t > 0.8 ? (1 - t) / 0.2 : 1;
-      ctx.globalAlpha = a;
-      roundRect(ctx, 40, SCENE.y + 18, W - 80, 56, 16); ctx.fillStyle = '#1d2033dd'; ctx.fill();
-      text(ctx, turnBanner.text, W / 2, SCENE.y + 38, { size: 20, color: '#fff' });
-      text(ctx, turnBanner.sub, W / 2, SCENE.y + 60, { size: 11, color: '#c7cbe0', weight: 700 });
-      ctx.globalAlpha = 1;
-    }
+    if (cut > 0) { ctx.fillStyle = `rgba(4,6,14,${cut * 0.9})`; ctx.fillRect(-10, -10, L.W + 20, L.view.h + 20); }
+    if (now < flashUntil && !calm()) { ctx.fillStyle = '#fff2cc80'; ctx.fillRect(-10, -10, L.W + 20, L.view.h + 20); }
+    drawBanner(ctx, v, now);
     ctx.restore();
     drawControls(ctx, v);
+    drawHud(ctx, v);
+    drawShells(ctx, now);
     if (v.status === 'over') endCard(v);
     else if (online?.result.over) endCard(v, true);
     else if (Math.floor(now / 500) !== Math.floor((now - dt * 1000) / 500)) hud(v);
-    shell.poke((v.status === 'over' || online?.result.over) && !fx.length ? 0 : 100);
+    shell.poke((v.status === 'over' || online?.result.over) && !fx.length && (!downAt || now - downAt > 700) ? 0 : 100);
   };
-
-  shell.regions = () => [
-    { x: 0, y: 0, w: W, h: SCENE.y, role: 'top' },
-    { x: 0, y: SCENE.y, w: W, h: SCENE.h, role: 'main' },
-    { x: 0, y: SCENE.y + SCENE.h, w: W, h: H - SCENE.y - SCENE.h, role: 'bottom' }
-  ];
 
   // ---- 联机 ----
   let round = online?.round ?? 0;
@@ -773,18 +778,28 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     get state() { return driver?.state ?? null; },
     get view() { return driver?.view(performance.now()) ?? null; },
     get aim() { return { ...aim }; },
+    // 躲的人的头现在在哪（自己看得见时才有；单机直接读规则状态，测试用）
+    get headSpot() { const b = driver?.state?.hider ?? this.view?.body; if (!b) return null; const { x, y } = bodyParts(b)[0]; return { x, y }; },
+    // 躲的人屏幕上画着的：对方准星现在在哪、刚才走过哪些点
+    get rivalAim() { return rivalAim ? { ...rivalAim } : null; },
+    get trail() { return trail.map(({ x, y }) => ({ x, y })); },
     restart() { if (!online) begin(); },
     level() {
       if (online) return;
       level = LEVEL_IDS[(LEVEL_IDS.indexOf(level) + 1) % LEVEL_IDS.length];
       SAVE.set({ ...SAVE.get({}), level });
       begin();
-      shell.toast(`电脑难度：${BOT_LEVELS[level].label}`, 1200, SCENE.y + 120);
+      shell.toast(`电脑难度：${BOT_LEVELS[level].label}`, 1200, L.gy - 20);
     },
-    // 测试用：瞄到某处开一枪；把当前阶段快进到下一阶段（只在单机有效）。
+    // 测试用：某个控件或墙上某点在页面上的位置；瞄到某处开一枪；把当前阶段快进到下一阶段（只在单机有效）。
+    locate(name) {
+      const b = name === 'fire' ? { x: L.fire.x, y: L.fire.y, w: 0, h: 0 } : name === 'mute' ? L.mute : name === 'left' ? L.moves[0] : name === 'right' ? L.moves[1] : L.poses.find((p) => p.pose === name);
+      return b ? shell.page(b.x + b.w / 2, b.y + b.h / 2) : null;
+    },
+    spot(x, y) { return shell.page(sx(x), sy(y)); },
     fireAt(x, y) { aim = { x, y }; lastFireAt = 0; return pressFire(performance.now()); },
     pauseBot(on = true) { if (driver?.local) driver.paused = on; },
     skip() { if (driver?.local) { const s = driver.state; s.phaseEnds = performance.now(); tick(s, performance.now()); shell.poke(); } },
-    destroy() { offs.forEach((off) => off()); shell.destroy(); }
+    destroy() { offs.forEach((off) => off()); delete wrap.dataset.layout; shell.destroy(); }
   };
 }

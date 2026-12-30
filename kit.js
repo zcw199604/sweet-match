@@ -2,6 +2,7 @@
 // 逻辑坐标换算、结算卡片、提示条、本机存档，以及糖果质感的画笔。
 // 每个游戏只管自己的规则（*-core.js）和画面；app.js 用同一套舞台把它们框起来。
 import { fitView } from './fit-view.js';
+import { frameRect } from './screen-frame.js';
 
 export const calm = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 export const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2);
@@ -110,8 +111,10 @@ export function button(ctx, rect, label, { on = false, off = false, color = '#ff
 }
 export const inRect = (p, r) => r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
+// responsive({ full, w, h })：可选，返回 { width, height }，屏幕横竖、全屏变化时换一套逻辑尺寸，换完调 shell.onResize。
 // 画布外壳。render(ctx, now) 由游戏提供；动画、提示条或 keep() 在跑时循环继续，否则停下省电。
-export function canvasGame(wrap, { width = 360, height = 640, label = '游戏画布', game = '' } = {}) {
+export function canvasGame(wrap, { width = 360, height = 640, label = '游戏画布', game = '', responsive = null } = {}) {
+  if (responsive) ({ width, height } = responsive({ full: false, w: 0, h: 0 }));
   let alive = true;
   let raf = 0;
   let until = 0;
@@ -120,7 +123,7 @@ export function canvasGame(wrap, { width = 360, height = 640, label = '游戏画
   const anims = [];
   const offs = [];
   // regions：全屏时哪块是游戏区、哪几块是信息栏（见 fit-view.js），游戏不给就整张画布一起放大
-  const shell = { W: width, H: height, render: () => {}, regions: null };
+  const shell = { W: width, H: height, render: () => {}, regions: null, onResize: () => {} };
   const canvas = el('canvas', 'game-canvas');
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(width * dpr);
@@ -134,7 +137,26 @@ export function canvasGame(wrap, { width = 360, height = 640, label = '游戏画
   wrap.style.setProperty('--ar', String(width / height));
   wrap.style.aspectRatio = `${width} / ${height}`;
   wrap.replaceChildren(canvas, overlay);
-  const fit = fitView(canvas, { width, height, regions: () => shell.regions?.() ?? [], onChange: () => wake() });
+  const fit = fitView(canvas, { width, height, regions: () => shell.regions?.() ?? [], onChange: () => wake(), crisp: Boolean(responsive) });
+  function relayout() {
+    if (!alive) return;
+    const box = frameRect(wrap), next = responsive({ full: document.body.classList.contains('game-full'), w: box.width, h: box.height });
+    if (next.width === width && next.height === height) return;
+    ({ width, height } = next);
+    shell.W = width; shell.H = height;
+    wrap.style.setProperty('--ar', String(width / height));
+    wrap.style.aspectRatio = `${width} / ${height}`;
+    shell.onResize();
+    fit.resize(width, height);
+  }
+  if (responsive) {
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(relayout) : null;
+    sizes?.observe(wrap);
+    const watch = typeof MutationObserver === 'function' ? new MutationObserver(() => requestAnimationFrame(relayout)) : null;
+    watch?.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', relayout);
+    offs.push(() => { sizes?.disconnect(); watch?.disconnect(); window.removeEventListener('resize', relayout); });
+  }
 
   function frame(now) {
     raf = 0;
@@ -163,6 +185,8 @@ export function canvasGame(wrap, { width = 360, height = 640, label = '游戏画
   Object.assign(shell, {
     canvas, ctx: canvas.getContext('2d'), overlay,
     get alive() { return alive; },
+    // 一个逻辑像素对应多少画布像素：缓存底图时按它定分辨率
+    get unit() { return fit.unit; },
     get busy() { return anims.length > 0; },
     get cardOpen() { return !overlay.hidden; },
     // 画一帧；ms 大于 0 时让循环至少再跑这么久（倒计时、闪烁之类）。

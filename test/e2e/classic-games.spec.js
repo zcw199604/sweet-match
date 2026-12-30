@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 test('四款经典游戏能加载、重开、返回，并进入最近常玩', async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/'); await page.locator('body[data-ready]').waitFor();
-  await expect(page.locator('.arcade-card')).toHaveCount(45);
+  await expect(page.locator('.arcade-card')).toHaveCount(48);
   for (const id of ['minesweeper', 'doudizhu', 'junqi', 'xiangqi']) {
     await page.locator(`.arcade-card[data-mode="${id}"]`).click();
     await expect(page.locator(`.${id}-game`)).toBeVisible();
@@ -94,8 +94,8 @@ test('数独难度和抓大鹅模式：旧版本本机设置迁到账号上，�
   const pulled = page.waitForResponse((r) => r.url().includes('/api/prefs') && r.request().method() === 'GET');
   await page.reload(); await page.locator('body[data-ready]').waitFor(); await pulled;
   await page.locator('.arcade-card[data-mode="sudoku"]').click();
-  await expect(page.locator('#sudoku-level')).toHaveText('困难 · 切换简单');
-  await page.locator('#sudoku-level').click();
+  await expect(page.locator('[data-kit-action="setLevel"]')).toHaveText('难度 · 困难');
+  await page.locator('[data-kit-action="setLevel"]').click();
   await expect.poll(() => server.sudokuLevel).toBe('easy');
   await page.locator('#back-home').click();
   await page.locator('.arcade-card[data-mode="goose"]').click();
@@ -110,7 +110,7 @@ test('数独难度：账号上已有设置时以账号为准，本机旧值不�
   await page.goto('/'); await page.locator('body[data-ready]').waitFor();
   await expect.poll(() => server.gooseMode).toBe('endless');               // 账号上没有的项照常迁过去
   await page.locator('.arcade-card[data-mode="sudoku"]').click();
-  await expect(page.locator('#sudoku-level')).toHaveText('简单 · 切换普通');
+  await expect(page.locator('[data-kit-action="setLevel"]')).toHaveText('难度 · 简单');
   expect(server.sudokuLevel).toBe('easy');
 });
 

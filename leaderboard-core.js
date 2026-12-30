@@ -62,6 +62,9 @@ export const BOARDS = {
   // 泡泡龙：24 关，记通过的最高关卡。
   bubble: { game: 'bubble', label: '最高关卡', order: 'desc', unit: '关', scale: 1, min: 1, max: 24 },
   // 数独鸭：三档随机题，按用时排（单位 0.1 秒）。
+  // 手指灵敏度训练器、防误伤审核科：单局得分，上限只用来挡乱填。
+  quicktap: { game: 'quicktap', label: '', order: 'desc', unit: '分', scale: 1, min: 1, max: 50_000 },
+  wordcheck: { game: 'wordcheck', label: '', order: 'desc', unit: '分', scale: 1, min: 1, max: 10_000 },
   'duck-easy': { game: 'duck', label: '6×6', order: 'asc', unit: '秒', scale: 10, min: 30, max: 108_000 },
   'duck-normal': { game: 'duck', label: '8×8', order: 'asc', unit: '秒', scale: 10, min: 50, max: 108_000 },
   'duck-hard': { game: 'duck', label: '10×10', order: 'asc', unit: '秒', scale: 10, min: 80, max: 108_000 }
@@ -76,12 +79,12 @@ export const GAMES = [
   { id: 'park', title: '挪车接客' },
   { id: 'pour', title: '倒水排序' },
   { id: 'g2048', title: '2048' },
-  { id: 'suika', title: '合成大西瓜' },
+  { id: 'suika', title: '合成西瓜' },
   { id: 'tetris', title: '俄罗斯方块' },
   { id: 'skychef', title: '空中大厨' },
   { id: 'sudoku', title: '数独' },
   { id: 'arrows', title: '箭头消除' },
-  { id: 'sheep', title: '羊了个羊' },
+  { id: 'sheep', title: '叠叠消' },
   { id: 'nonogram', title: '数织' },
   { id: 'mahjong', title: '麻将连连看' },
   { id: 'solitaire', title: '纸牌接龙' },
@@ -106,6 +109,9 @@ export const GAMES = [
   { id: 'snake', title: '贪吃蛇' },
   { id: 'breakout', title: '打砖块' },
   { id: 'bubble', title: '泡泡龙' },
+  { id: 'quicktap', title: '手指灵敏度训练器' },
+  { id: 'wordcheck', title: '防误伤审核科' },
+  { id: 'officerun', title: '工位微练' },
   { id: 'duck', title: '数独鸭' },
   { id: 'wallshot', title: '隔墙狙击' },
   { id: 'soulforge', title: '灵魂锻炉' },

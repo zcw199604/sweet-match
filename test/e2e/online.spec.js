@@ -58,7 +58,7 @@ async function slowNet(page) {
     releaseOneState: () => page.evaluate(() => window.__hold.releaseOneState())
   };
 }
-const stone = (page, at, side) => page.locator(`.board-cell[data-cell="${at}"] .board-piece.side-${side}`);
+const stone = (page, at, side) => page.locator(`.jade-cell[data-cell="${at}"] .jade-stone-${side}`);
 
 test('五子棋：创建房间 → 房间码加入 → 轮流落子，非己方回合不能点，一方离开另一方获胜', async ({ browser }) => {
   const a = await player(browser, 'A'), b = await player(browser, 'B');
@@ -70,24 +70,24 @@ test('五子棋：创建房间 → 房间码加入 → 轮流落子，非己方�
   await expect(a.locator('.online-you')).toHaveText('你是黑方');
   await expect(b.locator('.online-you')).toHaveText('你是白方');
   await expect(a.locator('.board-tools')).toBeHidden();                     // 对弈/悔棋/重开 在联机里不该出现
-  const cell = await a.locator('.board-cell[data-cell="0"]').boundingBox();
+  const cell = await a.locator('.jade-cell[data-cell="0"]').boundingBox();
   expect(Math.abs(cell.width - cell.height)).toBeLessThan(2);               // 联机界面的样式不能把棋盘格子撑歪
   await expect(a.locator('.online-rival')).toContainText('对手在线');
   await expect(a.locator('.online-room')).toContainText(code);
 
-  await expect(b.locator('.board-cell[data-cell="112"]')).toBeDisabled();   // 白方：还没轮到
-  await a.locator('.board-cell[data-cell="112"]').click();
+  await expect(b.locator('.jade-cell[data-cell="112"]')).toBeDisabled();   // 白方：还没轮到
+  await a.locator('.jade-cell[data-cell="112"]').click();
   await expect(stone(a, 112, 1)).toBeVisible();
   await expect(stone(b, 112, 1)).toBeVisible();                             // 对手那边也落了
-  await expect(b.locator('.board-status')).toContainText('轮到你');
-  await expect(a.locator('.board-status')).toContainText('等待对手');
-  await expect(a.locator('.board-cell[data-cell="113"]')).toBeDisabled();   // 黑方：已经走过，轮到对方
+  await expect(b.locator('.jade-status')).toContainText('轮到你');
+  await expect(a.locator('.jade-status')).toContainText('对手思考中');
+  await expect(a.locator('.jade-cell[data-cell="113"]')).toBeDisabled();   // 黑方：已经走过，轮到对方
 
-  await b.locator('.board-cell[data-cell="113"]').click();
+  await b.locator('.jade-cell[data-cell="113"]').click();
   await expect(stone(a, 113, 2)).toBeVisible();
 
   await b.locator('.online-bar .online-ghost').click();                     // 白方离开（dialog 已自动确认）
-  await expect(a.locator('.board-status')).toContainText('对手已离开');
+  await expect(a.locator('.jade-status')).toContainText('对手已离开');
   await expect(a.locator('.online-rival')).toContainText('对手已离开');
   await expect(b.locator('.online-lobby')).toBeVisible();
   expect([...a.errors, ...b.errors]).toEqual([]);
@@ -393,7 +393,7 @@ test('本地 / 联机来回切换不影响本地游戏，也不残留联机界�
   const a = await player(browser, 'A');
   await openGame(a, 'gomoku');
   await expect(a.locator('.gomoku-board')).toBeVisible();
-  await a.locator('.board-cell[data-cell="112"]').click();                  // 本地先走一手
+  await a.locator('.jade-cell[data-cell="112"]').click();                  // 本地先走一手
   await goOnline(a);
   await expect(a.locator('.online-lobby')).toBeVisible();
   await expect(a.locator('.gomoku-board')).toHaveCount(0);
@@ -410,12 +410,12 @@ test('本地 / 联机来回切换不影响本地游戏，也不残留联机界�
 async function finishGomoku(a, b) {
   const steps = [[a, 0, 1], [b, 1, 2], [a, 15, 1], [b, 16, 2], [a, 30, 1], [b, 31, 2], [a, 45, 1], [b, 46, 2], [a, 60, 1]];
   for (const [who, at, side] of steps) {
-    await who.locator(`.board-cell[data-cell="${at}"]`).click();
+    await who.locator(`.jade-cell[data-cell="${at}"]`).click();
     await expect(stone(a, at, side)).toBeVisible();
     await expect(stone(b, at, side)).toBeVisible();
   }
-  await expect(a.locator('.board-status')).toContainText('你赢了');
-  await expect(b.locator('.board-status')).toContainText('你输了');
+  await expect(a.locator('.jade-status')).toContainText('你赢了');
+  await expect(b.locator('.jade-status')).toContainText('你输了');
 }
 const after = (page) => page.locator('.online-after');
 
@@ -432,7 +432,7 @@ test('再来一局 · 换边：一方邀请、另一方同意 → 座位对调�
     await expect(after(page).getByRole('button', { name: '再来一局' })).toBeVisible();
     await expect(after(page).getByRole('button', { name: '换边再来' })).toBeVisible();
   }
-  await expect(a.locator('.board-cell[data-cell="112"]')).toBeDisabled();    // 结束了，不能再落子
+  await expect(a.locator('.jade-cell[data-cell="112"]')).toBeDisabled();    // 结束了，不能再落子
 
   await a.getByRole('button', { name: '换边再来' }).click();
   await expect(after(a)).toContainText('已向对手发出邀请');
@@ -443,10 +443,10 @@ test('再来一局 · 换边：一方邀请、另一方同意 → 座位对调�
   await expect(b.locator('.online-you')).toHaveText('你是黑方');
   await expect(after(a)).toBeHidden();
   await expect(after(b)).toBeHidden();
-  for (const page of [a, b]) await expect(page.locator('.board-piece')).toHaveCount(0);   // 棋盘清空
-  await expect(b.locator('.board-status')).toContainText('轮到你');
-  await expect(a.locator('.board-cell[data-cell="112"]')).toBeDisabled();
-  await b.locator('.board-cell[data-cell="112"]').click();                    // 现在 B 先手
+  for (const page of [a, b]) await expect(page.locator('.jade-grid .jade-stone')).toHaveCount(0);   // 棋盘清空
+  await expect(b.locator('.jade-status')).toContainText('轮到你');
+  await expect(a.locator('.jade-cell[data-cell="112"]')).toBeDisabled();
+  await b.locator('.jade-cell[data-cell="112"]').click();                    // 现在 B 先手
   await expect(stone(a, 112, 1)).toBeVisible();
   expect([...a.errors, ...b.errors]).toEqual([]);
   await a.context().close(); await b.context().close();
@@ -475,8 +475,8 @@ test('再来一局 · 不换边 / 拒绝 / 取消：座位保持，拒绝时提�
   await b.getByRole('button', { name: '同意' }).click();
   await expect(a.locator('.online-you')).toHaveText('你是黑方');               // 座位没变
   await expect(b.locator('.online-you')).toHaveText('你是白方');
-  for (const page of [a, b]) await expect(page.locator('.board-piece')).toHaveCount(0);
-  await a.locator('.board-cell[data-cell="112"]').click();
+  for (const page of [a, b]) await expect(page.locator('.jade-grid .jade-stone')).toHaveCount(0);
+  await a.locator('.jade-cell[data-cell="112"]').click();
   await expect(stone(b, 112, 1)).toBeVisible();
   expect([...a.errors, ...b.errors]).toEqual([]);
   await a.context().close(); await b.context().close();

@@ -21,18 +21,19 @@ test('隔墙狙击 单机：躲的时候按钮能走、能换姿势；狙的时�
   // 先轮到谁是随机的：轮到电脑狙就先当一回躲的人
   if (await kit(page, (k) => k.view.sniper !== k.view.seat)) {
     const x0 = await kit(page, (k) => k.view.body.x);
-    const box = await page.locator('.kit-wrap canvas').boundingBox();
-    const at = (x, y) => ({ x: box.x + x * box.width / 360, y: box.y + y * box.height / 640 });
-    const right = at(265, 510);
+    const right = await kit(page, (k) => k.locate('right'));
     await page.mouse.move(right.x, right.y);
     await page.mouse.down();
     await expect.poll(() => kit(page, (k) => k.view.body.x)).toBeGreaterThan(x0 + 10);
     await page.mouse.up();
-    const crouch = at(66, 405);
+    const crouch = await kit(page, (k) => k.locate('crouch'));
     await page.mouse.click(crouch.x, crouch.y);
     await expect.poll(() => kit(page, (k) => k.view.body.pose)).toBe('crouch');
-    // 快进到电脑开枪那几秒，然后到换边
+    // 快进到电脑开枪那几秒：准星在哪、怎么移动的都画给躲的人看
     await kit(page, (k) => k.skip());
+    await expect.poll(() => kit(page, (k) => k.trail.length)).toBeGreaterThan(3);
+    expect(await kit(page, (k) => ({ x: typeof k.rivalAim?.x, y: typeof k.rivalAim?.y }))).toEqual({ x: 'number', y: 'number' });
+    // 然后到换边
     await expect.poll(() => kit(page, (k) => k.view.phase), { timeout: 16_000 }).not.toBe('aim');
     if (await kit(page, (k) => k.view.status === 'playing')) {
       await kit(page, (k) => k.skip());
@@ -42,10 +43,8 @@ test('隔墙狙击 单机：躲的时候按钮能走、能换姿势；狙的时�
   if (await kit(page, (k) => k.view.status === 'playing')) {
     await kit(page, (k) => k.skip());
     await expect.poll(() => kit(page, (k) => k.view.phase)).toBe('aim');
-    const head = await kit(page, (k) => ({ x: k.state.hider.x, pose: k.state.hider.pose, face: k.state.hider.face }));
-    const y = { stand: 106, crouch: 72, prone: 13 }[head.pose];
-    const x = head.pose === 'prone' ? head.x + 36 * head.face : head.x;
-    expect(await kit(page, (k, p) => k.fireAt(p.x, p.y), { x, y })).toBe(true);
+    // 电脑还在跑动：读位置和开枪放在同一步里
+    expect(await kit(page, (k) => k.fireAt(k.headSpot.x, k.headSpot.y))).toBe(true);
   }
   await expect(page.locator('.kit-card')).toBeVisible({ timeout: 8000 });
   await expect(page.locator('.kit-card')).toContainText(/你赢了|电脑赢了|平局/);
@@ -70,6 +69,7 @@ const game = (page, fn, arg) => page.evaluate(([source, value]) => new Function(
 
 test('隔墙狙击 联机：两人进房后自动开局，一人狙一人躲，狙击的人看不到藏好的人，爆头分出胜负', async ({ browser }, info) => {
   test.skip(info.project.name !== 'desktop', '联机流程只在桌面跑一遍');
+  test.setTimeout(45_000);   // 光是等躲藏阶段就要 5 秒，机器忙时默认的 20 秒不够
   const a = await player(browser, 'A'), b = await player(browser, 'B');
   for (const p of [a, b]) { await p.goto('/'); await p.locator('body[data-ready]').waitFor(); await p.locator('.arcade-card[data-mode="wallshot"]').click(); await p.locator('.mode-tab[data-tab="online"]').click(); }
   await a.locator('.online-primary').click();
@@ -83,9 +83,17 @@ test('隔墙狙击 联机：两人进房后自动开局，一人狙一人躲，�
   const body = await game(hider, (g) => g.view.body);
   expect(body).not.toBeNull();
   await expect.poll(() => game(shooter, (g) => g.view.phase), { timeout: 9000 }).toBe('aim');
-  const now = await game(hider, (g) => g.view.body);
-  const y = { stand: 106, crouch: 72, prone: 13 }[now.pose];
-  await game(shooter, (g, p) => g.fireAt(p.x, p.y), { x: now.pose === 'prone' ? now.x + 36 * now.face : now.x, y });
+  // 狙击的人挪准星，躲的人那边看到同一个位置，并且留下走过的轨迹
+  const from = await game(shooter, (g) => g.aim);
+  const box = await shooter.locator('.kit-wrap canvas').boundingBox();
+  const spot = await game(shooter, (g) => g.spot(60, 150));
+  expect(spot.y).toBeGreaterThan(box.y);
+  await shooter.mouse.move(spot.x, spot.y, { steps: 6 });
+  await expect.poll(() => game(hider, (g) => Math.hypot(g.rivalAim.x - 60, g.rivalAim.y - 150))).toBeLessThan(3);
+  const trail = await game(hider, (g) => g.trail);
+  expect(trail.length).toBeGreaterThan(3);
+  expect(Math.hypot(trail[0].x - from.x, trail[0].y - from.y)).toBeLessThan(30);
+  await game(shooter, (g, p) => g.fireAt(p.x, p.y), await game(hider, (g) => g.headSpot));
   await expect(shooter.locator('.kit-card')).toContainText('你赢了', { timeout: 8000 });
   await expect(hider.locator('.kit-card')).toContainText('对手获胜');
   await expect(shooter.locator('.online-after')).toContainText('再来一局');

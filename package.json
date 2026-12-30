@@ -12,6 +12,7 @@
     "vendor": "node scripts/vendor.js",
     "gen:pour": "node scripts/gen-pour-levels.js",
     "gen:sokoban": "node scripts/gen-sokoban.js",
+    "build:arcade": "node scripts/build-arcade.mjs",
     "build:monopoly": "node scripts/build-monopoly.js",
     "sync:petcat": "node scripts/sync-petcat.mjs"
   },
@@ -20,6 +21,8 @@
     "@playwright/test": "1.63.0",
     "esbuild": "0.28.2",
     "miniflare": "5.20261217.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "three": "0.185.1",
     "wrangler": "4.177.0"
   }

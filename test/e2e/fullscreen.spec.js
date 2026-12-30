@@ -6,6 +6,8 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('pao-pw', 'e2eTestPass1'); localStorage.setItem('pao-name', '测试员'); });
 });
 const GAMES = ['gomoku', 'aeroplane', 'reversi', 'draughts', 'jungle', 'minesweeper', 'doudizhu', 'junqi', 'xiangqi', 'pop2', 'pop3', 'surge', 'blast', 'quest', 'park', 'pour', 'g2048', 'suika', 'skychef', 'tetris', 'sudoku', 'soulforge', 'achroma', 'arrows', 'sheep', 'nonogram', 'mahjong', 'solitaire', 'hexsort', 'sokoban', 'screw', 'yarn', 'sand', 'runfast', 'tiaoqi', 'weiqi', 'goose', 'klotski', 'snake', 'breakout', 'bubble', 'duck', 'wallshot'];
+// 新画面开局有一小段发牌 / 入场动画，牌落稳了再量、再点
+const settled = async (page) => { await page.waitForFunction(() => window.__arcade.kit?.state); await page.waitForTimeout(1200); };
 const EMBEDDED = ['soulforge', 'achroma'];
 const AREA = '#game-stage > :is(.canvas-wrap, .classic-wrap, .embed-wrap)';
 async function open(page, id) {
@@ -83,7 +85,7 @@ for (const [shape, size] of Object.entries(PHONE)) {
   test(`${shape}: canvas games blow up the play area, keep the bars small, and taps still land`, async ({ page }) => {
     await page.setViewportSize(size);
     await open(page, 'mahjong');
-    await page.waitForFunction(() => window.__arcade.kit?.state);
+    await settled(page);
     // 相邻两张牌中心的距离 = 牌在屏幕上的宽度
     const tile = () => page.evaluate(() => { const { locate } = window.__arcade.kit; return locate(0, 1).x - locate(0, 0).x; });
     const before = await tile();
@@ -120,7 +122,7 @@ for (const [shape, size] of Object.entries(PHONE)) {
   test(`${shape}: board games zoom the board to the most room there is and clicks still land`, async ({ page }) => {
     await page.setViewportSize(size);
     await open(page, 'gomoku');
-    const boardBox = () => page.locator('.strategy-board').boundingBox();
+    const boardBox = () => page.locator('.jade-frame').boundingBox();
     const before = await boardBox();
     await page.locator('[data-game-full]').click();
     await expect.poll(async () => (await boardBox()).height).toBeGreaterThan(before.height * (shape === 'landscape' ? 1.3 : 0.99));
@@ -128,7 +130,7 @@ for (const [shape, size] of Object.entries(PHONE)) {
     expect(inside(board, size), '棋盘在屏幕内').toBe(true);
     if (shape === 'landscape') expect(board.height, '横屏时棋盘占满高度').toBeGreaterThan(size.height * 0.85);
     await page.locator('[data-cell="112"]').click();
-    await expect(page.locator('[data-cell="112"] .board-piece')).toBeVisible();
+    await expect(page.locator('[data-cell="112"] .jade-stone')).toBeVisible();
   });
 }
 
@@ -142,7 +144,7 @@ test.describe('turning in full screen', () => {
       await page.setViewportSize(size);
       const land = shape === 'landscape';
       await open(page, 'mahjong');
-      await page.waitForFunction(() => window.__arcade.kit?.state);
+      await settled(page);
       await page.locator('[data-game-full]').click();
       const turn = page.locator('[data-game-turn]');
       // 默认：跟着手机
@@ -157,7 +159,10 @@ test.describe('turning in full screen', () => {
       // 转过的牌桌照样点得中
       const left = () => page.evaluate(() => window.__arcade.kit.state.grid.flat().filter((v) => v >= 0).length);
       const count = await left();
-      const spots = await page.evaluate(() => { const { pair, locate } = window.__arcade.kit; const [p, q] = pair(); return [locate(p.r, p.c), locate(q.r, q.c)]; });
+      const find = () => page.evaluate(() => { const { pair, locate } = window.__arcade.kit; const [p, q] = pair(); return [locate(p.r, p.c), locate(q.r, q.c)]; });
+      // 转过之后画布要过一两帧才按新方向排好：等牌的位置不再变了再点
+      let spots = await find();
+      await expect.poll(async () => { const was = JSON.stringify(spots); await page.waitForTimeout(150); spots = await find(); return JSON.stringify(spots) === was; }).toBe(true);
       for (const spot of spots) {
         expect(spot.x > 0 && spot.x < size.width && spot.y > 0 && spot.y < size.height, '牌在屏幕内').toBe(true);
         await page.mouse.click(spot.x, spot.y);
@@ -179,7 +184,7 @@ test.describe('turning in full screen', () => {
       await page.locator('[data-game-full]').click();
       await turn.click();
       await page.locator('[data-cell="112"]').click();
-      await expect(page.locator('[data-cell="112"] .board-piece')).toBeVisible();
+      await expect(page.locator('[data-cell="112"] .jade-stone')).toBeVisible();
       // 再按一次就转回跟手机一致的方向，不再旋转
       await turn.click();
       expect(await classes(page)).toBe(land ? 'full-land' : '');

@@ -125,9 +125,34 @@
 .kit-wrap[data-kit=duck] .game-canvas{background:linear-gradient(180deg,#f7f8fc,#eceef7)}
 .kit-wrap[data-kit=duck]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .recent-card[data-game=duck]{--c:#e8bf4f}
-.wallshot .art{background:radial-gradient(125% 125% at 20% 8%,#bfe9ff,#7ccfff 58%,#4aa6dc)}
-.art-wallshot{position:absolute;left:50%;top:50%;width:170px;height:128px;margin:-64px 0 0 -85px;border-radius:14px;border:5px solid #fff;box-shadow:0 8px 18px #2a4a6a40}
 .kit-wrap[data-kit=wallshot]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
-.kit-wrap[data-kit=wallshot] .game-canvas{background:#f4f6fc}
+.kit-wrap[data-kit=wallshot] .game-canvas{background:#0a0e1c;border-radius:14px}
+/* 隔墙狙击：HUD 都画在画布里，舞台顶栏只留按钮；横屏时画布铺满舞台宽度，竖屏时尽量占满一屏 */
+body.playing[data-mode=wallshot] .stage #score-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body.playing[data-mode=wallshot] .canvas-wrap.kit-wrap{width:min(100%,480px,max(240px,calc((100dvh - 210px) * var(--ar))))}
+body.playing[data-mode=wallshot] .canvas-wrap.kit-wrap[data-layout=wide]{--u:.55cqw;max-width:none;width:min(100%,max(480px,calc((100dvh - 310px) * var(--ar))))}
+body.playing[data-mode=wallshot] #game-stage>.classic-wrap:has([data-layout=wide]){width:100%;max-width:none}
+body.playing[data-mode=wallshot] .online-shell:has([data-layout=wide]){max-width:min(100%,max(480px,calc((100dvh - 370px) * 1.8)))}
+body.game-full[data-mode=wallshot] #game #game-stage>.classic-wrap:has([data-layout=wide]){width:var(--fw)}
+body.game-full[data-mode=wallshot] .online-shell:has([data-layout=wide]){max-width:min(100%,calc((var(--fh) - 64px) * 1.8))}
+body.game-full[data-mode=wallshot] .online-shell .canvas-wrap.kit-wrap[data-layout=wide]{width:100%}
+.kit-wrap[data-kit=wallshot] .kit-overlay{background:#050814b8;backdrop-filter:blur(3px)}
+.kit-wrap[data-kit=wallshot] .kit-card{width:min(100%,calc(var(--u) * 88));background:linear-gradient(160deg,#232e52,#0d1326);border-color:#ffffff30;box-shadow:0 18px 50px #000a}
+.kit-wrap[data-kit=wallshot] .won .kit-card,.kit-wrap[data-kit=wallshot] .won.kit-overlay .kit-card{border-color:#5fe0ee}
+@media(max-width:800px) and (orientation:portrait){
+  body.playing[data-mode=wallshot] .stage{padding:8px 6px max(10px,env(safe-area-inset-bottom))}
+  body.playing[data-mode=wallshot] .stage-top{margin-bottom:8px}
+  body.playing[data-mode=wallshot] .canvas-wrap.kit-wrap{width:min(100%,max(240px,calc((100dvh - 142px) * var(--ar))))}
+}
+@media(orientation:landscape) and (max-height:600px){
+  body.playing[data-mode=wallshot]:not(.game-full) #game{position:relative}
+  body.playing[data-mode=wallshot]:not(.game-full) .stage{display:block;padding:4px 0 0;background:none;box-shadow:none}
+  body.playing[data-mode=wallshot]:not(.game-full) .stage-top{position:absolute;top:6px;right:138px;z-index:2;margin:0;display:block}
+  body.playing[data-mode=wallshot]:not(.game-full) .stage-top>div:first-child{display:none}
+  body.playing[data-mode=wallshot]:not(.game-full) .stage-actions{gap:6px}
+  body.playing[data-mode=wallshot]:not(.game-full) .stage-actions button{min-height:36px;padding:6px 10px;background:#fff;color:var(--ink);border-color:var(--line);font-size:12px}
+  body.playing[data-mode=wallshot] .canvas-wrap.kit-wrap[data-layout=wide]{margin:0 auto;width:min(100%,calc((100dvh - 56px) * var(--ar)))}
+  body.playing[data-mode=wallshot] .online-shell:has([data-layout=wide]){max-width:min(100%,calc((100dvh - 110px) * 1.8))}
+}
 .recent-card[data-game=wallshot]{--c:#e5484d}
 @media(max-width:800px){.art-duck{width:116px;height:116px;margin:-58px 0 0 -58px}}

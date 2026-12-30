@@ -20,12 +20,12 @@ async function open(page, mode) {
   // The arcade cards only respond once app.js has run.
   await page.locator('body[data-ready]').waitFor();
   await page.locator(`[data-mode="${mode}"]`).click();
-  await expect(page.locator('.game-canvas')).toBeVisible();
+  await expect(page.locator('.game-canvas, .solo-board canvas').first()).toBeVisible();
 }
 
 test('home page fits narrow screens and exposes every arcade card', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.arcade-card')).toHaveCount(45);
+  await expect(page.locator('.arcade-card')).toHaveCount(48);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflow).toBe(false);
 });
@@ -40,7 +40,7 @@ async function expectWholeBoards(page, modes) {
     const button = page.locator('#restart-game, #mobile-controls button').last();
     await expect(button).toBeVisible();
     const fit = await page.evaluate(() => {
-      const canvas = document.querySelector('.game-canvas').getBoundingClientRect(), last = [...document.querySelectorAll('#restart-game, #mobile-controls button')].at(-1).getBoundingClientRect();
+      const canvas = document.querySelector('.game-canvas, .solo-board canvas').getBoundingClientRect(), last = [...document.querySelectorAll('#restart-game, #mobile-controls button')].at(-1).getBoundingClientRect();
       return { wide: document.documentElement.scrollWidth <= window.innerWidth + 1, canvas: canvas.top >= 0 && canvas.bottom <= window.innerHeight, controls: last.bottom <= window.innerHeight, size: canvas.width };
     });
     expect(fit).toMatchObject({ wide: true, canvas: true, controls: true });
@@ -55,7 +55,7 @@ test('each game shows its whole board and controls without scrolling', async ({ 
   await expectWholeBoards(page, ['pop2', 'pop3', 'surge', 'blast', 'park', 'pour', 'g2048', 'sudoku']);
 });
 
-test('合成大西瓜 shows its whole board and controls without scrolling', async ({ page }) => {
+test('合成西瓜 shows its whole board and controls without scrolling', async ({ page }) => {
   await expectWholeBoards(page, ['suika']);
 });
 
@@ -554,7 +554,7 @@ test('活跃时长只在游戏界面计时，离开时上报累计值，模式�
   await page.locator('body[data-ready]').waitFor();
   await page.clock.runFor(3_000); // 在首页停留不计时
   await page.locator('[data-mode="pop3"]').click();
-  await expect(page.locator('.game-canvas')).toBeVisible();
+  await expect(page.locator('.game-canvas, .solo-board canvas').first()).toBeVisible();
   await page.clock.runFor(10_000);
   await page.locator('#mobile-controls .mode-toggle').click(); // 经典 → 无尽
   await page.clock.runFor(8_000);
@@ -922,7 +922,7 @@ test('2048: 像素 / 水墨 / 麻将 come after 霓虹, paint a merge without ef
   expect(await theme()).toBe('candy');
 });
 
-// 合成大西瓜 is one canvas; `load` sets a hand-made pile, `advance` runs the physics ahead, and the state is on window.__arcade.suika.
+// 合成西瓜 is one canvas; `load` sets a hand-made pile, `advance` runs the physics ahead, and the state is on window.__arcade.suika.
 async function openSuika(page, fruits, extra = {}) {
   await open(page, 'suika');
   await page.waitForFunction(() => window.__arcade.suika);
@@ -930,13 +930,13 @@ async function openSuika(page, fruits, extra = {}) {
 }
 const suikaState = (page) => page.evaluate(() => { const s = window.__arcade.suika.state; return { score: s.score, drops: s.drops, over: s.over, levels: s.fruits.map((f) => f.level).sort((a, b) => a - b), current: s.current }; });
 
-test('合成大西瓜: letting go drops the held fruit where it was aimed, and two of a kind merge', async ({ page }) => {
+test('合成西瓜: letting go drops the held fruit where it was aimed, and two of a kind merge', async ({ page }) => {
   await openSuika(page, [{ x: 150, y: 497, level: 1 }]);
   await page.evaluate(() => { window.__arcade.suika.state.current = 1; });
-  const box = await page.locator('.game-canvas').boundingBox();
-  await page.mouse.move(box.x + box.width * (150 / 360), box.y + box.height * 0.2);
+  const [from, to] = await page.evaluate(() => [window.__arcade.suika.locate(150), window.__arcade.suika.locate(155)]);
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * (155 / 360), box.y + box.height * 0.2, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 3 });
   await page.mouse.up();
   await expect.poll(() => suikaState(page).then((s) => s.drops)).toBe(1);
   await page.evaluate(() => window.__arcade.suika.advance(4));
@@ -950,26 +950,24 @@ test('合成大西瓜: letting go drops the held fruit where it was aimed, and t
   expect((await suikaState(page)).levels).toEqual([2]); // the pile is kept when you leave
 });
 
-test('合成大西瓜: a box that fills up ends the game, posts its score, and 再来一局 starts over', async ({ page }) => {
+test('合成西瓜: a box that fills up ends the game, posts its score, and 再来一局 starts over', async ({ page }) => {
   const posts = await stubScores(page);
   const tower = Array.from({ length: 12 }, (_, i) => ({ x: 180, y: 490 - i * 60, level: i % 2 ? 5 : 3 }));
   await openSuika(page, tower, { score: 123 });
   await page.evaluate(() => window.__arcade.suika.advance(6));
-  await expect(page.locator('.suika-card strong')).toHaveText('装满啦！');
+  await expect(page.locator('.solo-result-title')).toHaveText('玻璃缸装满啦！');
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ board: 'suika', value: 123 });
-  await expect(page.locator('.suika-note')).toContainText('全球第');
-  await page.locator('.suika-again').click();
+  await expect(page.locator('.solo-result-note')).toContainText('全球第');
+  await page.locator('.solo-primary').click();
   await expect.poll(() => suikaState(page).then((s) => s.score)).toBe(0);
   expect((await suikaState(page)).levels).toEqual([]);
 });
 
-test('合成大西瓜: making a watermelon offers to go on, and the game keeps playing', async ({ page }) => {
+test('合成西瓜: making a watermelon does not interrupt the game', async ({ page }) => {
   await openSuika(page, [{ x: 150, y: 435, level: 9 }, { x: 205, y: 435, level: 9 }]);
   await page.evaluate(() => window.__arcade.suika.advance(2));
-  await expect(page.locator('.suika-card strong')).toHaveText('合出大西瓜！');
-  await page.locator('.suika-again').first().click(); // 继续挑战
-  await expect(page.locator('.suika-overlay')).toBeHidden();
+  await expect(page.locator('.solo-result')).toHaveCount(0);
   expect((await suikaState(page)).levels).toEqual([10]);
 });
 
@@ -1279,13 +1277,13 @@ test('数独: the right digit solves the puzzle and posts the time to the level\
   await tapCell(page, 40);
   expect((await sudokuState(page)).selected).toBe(40);
   await tapDigit(page, Number(solution[40]));
-  await expect(page.locator('.sudoku-card strong')).toHaveText('解出来了！');
+  await expect(page.locator('.solo-result-title')).toHaveText('星图完成');
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].board).toBe('sudoku-normal');
   expect(Number.isInteger(posts[0].value)).toBe(true);
-  await expect(page.locator('.sudoku-note')).toContainText('全球第 3 名');
-  await page.locator('.sudoku-again').click(); // 下一题
-  await expect(page.locator('.sudoku-overlay')).toBeHidden();
+  await expect(page.locator('.solo-result-note')).toContainText('全球第 3 名');
+  await page.locator('.solo-primary').click(); // 下一题
+  await expect(page.locator('.solo-result')).toHaveCount(0);
   expect((await sudokuState(page)).empty).toBeGreaterThan(20);
 });
 
@@ -1295,8 +1293,8 @@ test('数独: a wrong digit costs a try, three lose the game, and 重试本题 s
     await tapCell(page, i);
     await tapDigit(page, Number(solution[i]) === 1 ? 2 : 1);
   }
-  await expect(page.locator('.sudoku-card strong')).toHaveText('错了 3 次');
-  await page.locator('.sudoku-again').first().click();
+  await expect(page.locator('.solo-result-title')).toHaveText('本题未解开');
+  await page.locator('.solo-primary').click();
   expect(await sudokuState(page)).toMatchObject({ status: 'playing', mistakes: 0, empty: 3 });
 });
 
@@ -1316,7 +1314,7 @@ test('数独: a hint solves a cell but takes the game off the board; notes and e
   expect(await page.evaluate(() => window.__arcade.sudoku.state.cells[11])).toBe(Number(solution[11]));
   await tapCell(page, 10);
   await tapDigit(page, Number(solution[10]));
-  await expect(page.locator('.sudoku-card')).toContainText('用了提示的局不计入榜单');
+  await expect(page.locator('.solo-result')).toContainText('用了提示的局不计入榜单');
   await page.waitForTimeout(300);
   expect(posts).toHaveLength(0);
 });
@@ -1325,15 +1323,15 @@ test('数独: switching level opens that level\'s own puzzle and is remembered',
   await open(page, 'sudoku');
   await page.waitForFunction(() => window.__arcade.sudoku);
   expect((await sudokuState(page)).diff).toBe('normal');
-  await expect(page.locator('#sudoku-level')).toHaveText('普通 · 切换困难');
-  await page.locator('#sudoku-level').click();
-  await expect(page.locator('#sudoku-level')).toHaveText('困难 · 切换简单');
+  await expect(page.locator('[data-kit-action="setLevel"]')).toHaveText('难度 · 普通');
+  await page.locator('[data-kit-action="setLevel"]').click();
+  await expect(page.locator('[data-kit-action="setLevel"]')).toHaveText('难度 · 困难');
   expect((await sudokuState(page)).diff).toBe('hard');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pao-prefs')).values.sudokuLevel)).toBe('hard');
   // the unfinished puzzle of a level is waiting when you come back to it
   const hardPuzzle = await page.evaluate(() => window.__arcade.sudoku.state.puzzle);
-  await page.locator('#sudoku-level').click();
-  await page.locator('#sudoku-level').click();
-  await page.locator('#sudoku-level').click();
+  await page.locator('[data-kit-action="setLevel"]').click();
+  await page.locator('[data-kit-action="setLevel"]').click();
+  await page.locator('[data-kit-action="setLevel"]').click();
   expect(await page.evaluate(() => window.__arcade.sudoku.state.puzzle)).toBe(hardPuzzle);
 });
