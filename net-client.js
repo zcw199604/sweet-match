@@ -3,7 +3,8 @@
 const CONSENTED = 4000;            // 主动退出；其他关闭码服务端都当掉线，座位保留 60 秒
 const AWAY = 4001;
 const OPEN_TIMEOUT_MS = 10_000;
-const PING_MS = 10_000;            // 每隔这么久发一次心跳；到下一次还没收到任何回应就当断线（切换网络时浏览器自己往往很久才发现）
+const PING_MS = 5_000;             // 每隔这么久发一次心跳，来回用时就是界面上的延迟（由服务端运行时代答，不唤醒房间）
+const MISSED_MAX = 2;              // 连着这么多次没收到任何回应就当断线（切换网络时浏览器自己往往很久才发现）
 
 class Connection {
   constructor(socket, token) {
@@ -12,23 +13,33 @@ class Connection {
     this.handlers = {};
     this.leaveHandlers = [];
     this.gone = false;
-    this.waiting = false;
+    this.onLatency = null;         // (毫秒) => {}
+    this.pings = [];               // 还没等到 pong 的心跳各是什么时候发的；null 表示这一次不能用来算延迟
+    this.missed = 0;
     this.beatAt = Date.now();
     socket.addEventListener('message', ({ data }) => {
-      this.waiting = false;
-      if (data === 'pong') return;
+      this.missed = 0;
+      if (data === 'pong') return this.#report(this.pings.shift());
       const [type, payload] = JSON.parse(data);
       this.handlers[type]?.(payload);
     });
     socket.addEventListener('close', ({ code }) => this.#drop(code));
     this.timer = setInterval(() => this.#beat(), PING_MS);
+    this.#ping();
   }
+  #ping() {
+    this.missed += 1;
+    this.pings.push(Date.now());
+    this.connection.send('ping');
+  }
+  #report(sentAt) { if (sentAt) this.onLatency?.(Math.max(1, Date.now() - sentAt)); }
   #beat() {
     const late = Date.now() - this.beatAt > 2 * PING_MS;   // 页面刚从后台恢复：回应可能还排在队里，先重新问一次
     this.beatAt = Date.now();
-    if (this.waiting && !late) { this.connection.close(AWAY); return this.#drop(AWAY); }   // 断了的连接等不到 close 事件，自己先认定
-    this.waiting = true;
-    this.connection.send('ping');
+    if (late) { this.missed = 0; this.pings.fill(null); }
+    if (this.missed >= MISSED_MAX) { this.connection.close(AWAY); return this.#drop(AWAY); }   // 断了的连接等不到 close 事件，自己先认定
+    this.#report(this.pings[0]);   // 上一次还没回来：先把已经等了多久报出去，别让界面停在卡住之前的数字
+    this.#ping();
   }
   #drop(code) {
     if (this.gone) return;

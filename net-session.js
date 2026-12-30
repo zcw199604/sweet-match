@@ -49,9 +49,10 @@ export class Session {
     this.room = null;
     this.payload = null;        // 服务端最近一次推来的 state 消息
     this.status = 'idle';       // idle | live | reconnecting | closed
+    this.latency = null;        // 到服务端的往返毫秒数；没连上或还没测到是 null
     this.closeReason = null;    // 'left' | 'lost' | 'taken'
     this.closing = false;       // 正在离开：'left' 放弃座位 | 'away' 只是断开
-    this.listeners = { state: new Set(), reject: new Set(), notice: new Set(), status: new Set(), net: new Set() };
+    this.listeners = { state: new Set(), reject: new Set(), notice: new Set(), status: new Set(), net: new Set(), latency: new Set() };
   }
 
   on(type, fn) {
@@ -59,7 +60,13 @@ export class Session {
     return () => this.listeners[type].delete(fn);
   }
   #emit(type, value) { for (const fn of [...this.listeners[type]]) fn(value); }
-  #setStatus(status) { if (status !== this.status) { this.status = status; this.#emit('status', status); } }
+  #setStatus(status) {
+    if (status === this.status) return;
+    this.status = status;
+    if (status !== 'live') this.#setLatency(null);
+    this.#emit('status', status);
+  }
+  #setLatency(ms) { if (ms !== this.latency) { this.latency = ms; this.#emit('latency', ms); } }
 
   get state() { return this.payload; }
   get view() { return this.payload?.view ?? null; }
@@ -133,6 +140,7 @@ export class Session {
     room.onMessage('reject', (m) => this.#emit('reject', m?.message ?? '操作被拒绝'));
     room.onMessage('notice', (m) => this.#emit('notice', m?.text ?? ''));
     room.onMessage('net', (m) => this.#emit('net', m));
+    room.onLatency = (ms) => { if (this.room === room && this.status === 'live') this.#setLatency(ms); };
     room.onLeave((code) => this.#dropped(code));
     this.#setStatus('live');
     this.#save();

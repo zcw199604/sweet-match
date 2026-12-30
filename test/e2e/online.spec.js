@@ -94,6 +94,24 @@ test('五子棋：创建房间 → 房间码加入 → 轮流落子，非己方�
   await a.context().close(); await b.context().close();
 });
 
+test('延迟角标：等人时就有，对局中两边都有，离开房间后消失', async ({ browser }) => {
+  const a = await player(browser, 'A'), b = await player(browser, 'B'), LATENCY = /^延迟 \d+ ms$/;
+  const code = await createRoom(a, 'gomoku');
+  await expect(a.locator('#game-stage')).toHaveAttribute('data-latency', LATENCY);
+  await joinRoom(b, 'gomoku', code);
+  for (const page of [a, b]) {
+    await expect(page.locator('.gomoku-board')).toBeVisible();
+    await expect(page.locator('#game-stage')).toHaveAttribute('data-latency', LATENCY);
+  }
+  await b.locator('.online-bar .online-ghost').click();
+  await expect(b.locator('.online-lobby')).toBeVisible();
+  await expect(b.locator('#game-stage')).not.toHaveAttribute('data-latency');
+  await a.locator('.mode-tab[data-tab="local"]').click();
+  await expect(a.locator('#game-stage')).not.toHaveAttribute('data-latency');
+  expect([...a.errors, ...b.errors]).toEqual([]);
+  await a.context().close(); await b.context().close();
+});
+
 test('邀请链接：打开链接直接进到对应游戏的联机页并入座（象棋），走子双方同步', async ({ browser }) => {
   const a = await player(browser, 'A'), b = await player(browser, 'B');
   await createRoom(a, 'xiangqi');
@@ -687,6 +705,7 @@ test('泡噗 2 在线房间：房主建房选游戏，客人用房间码加入�
   await b.locator('#close-link').click();
   await expect(b.locator('#game.active .game-canvas')).toBeVisible({ timeout: 10_000 });   // 房主的快照把客人带进了游戏
   await expect(b.locator('#seat-text')).toContainText('玩家 2');
+  for (const page of [a, b]) await expect(page.locator('#game-stage')).toHaveAttribute('data-latency', /^延迟 \d+ ms$/);
   expect(await a.evaluate(() => window.__arcade.state.players.length)).toBe(2);
 
   const before = await a.evaluate(() => window.__arcade.state.players[1].tx);
@@ -698,6 +717,7 @@ test('泡噗 2 在线房间：房主建房选游戏，客人用房间码加入�
   await a.locator('#game-link').click();
   await a.locator('#leave-room').click();                                    // 房主断开 → 客人收到通知
   await expect(b.locator('#link-state')).not.toHaveClass(/online/);
+  for (const page of [a, b]) await expect(page.locator('#game-stage')).not.toHaveAttribute('data-latency');
   expect([...a.errors, ...b.errors]).toEqual([]);
   await a.context().close(); await b.context().close();
 });

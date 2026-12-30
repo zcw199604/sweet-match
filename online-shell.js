@@ -18,6 +18,14 @@ const rivalState = (seats, seat) => {
   return others.includes('empty') ? 'empty' : others.includes('offline') ? 'offline' : 'online';
 };
 
+// 舞台右上角的延迟角标（样式在 online.css）。写成舞台的属性，切换游戏重画舞台内容时不会丢；ms 为 null 就不显示。
+export function showLatency(stage, ms) {
+  if (!stage) return;
+  if (ms === null) { delete stage.dataset.latency; delete stage.dataset.latencyLevel; return; }
+  stage.dataset.latency = `延迟 ${ms} ms`;
+  stage.dataset.latencyLevel = ms < 100 ? 'good' : ms < 250 ? 'fair' : 'poor';
+}
+
 // 「本地 / 联机对战」切换条。onSelect('local' | 'online')；返回 { el, select }。
 export function createModeTabs(onSelect, active = 'local') {
   const bar = el('div', 'mode-tabs');
@@ -49,6 +57,7 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
   wrap.replaceChildren(root);
   let alive = true, session = null, gameHandle = null, view = 'none', busy = false, leaving = false, noteTimer = 0;
   let bar = null;
+  const stage = wrap.closest('.stage');
 
   const serverUrl = () => resolveServerUrl({ search: location.search, stored: safe(() => localStorage.getItem('pao-net-server')), hostname: location.hostname });
 
@@ -225,6 +234,8 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
       session.on('status', onStatus);
       session.on('reject', (text) => note(text, true));
       session.on('notice', (text) => note(text, false));
+      session.on('latency', (ms) => { if (alive) showLatency(stage, ms); });
+      showLatency(stage, session.latency);
       busy = false;
       refresh();
     } catch (error) {
@@ -273,6 +284,7 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
     restart() { /* 联机对局不能单方面重开 */ },
     destroy() {
       alive = false;
+      showLatency(stage, null);
       clearTimeout(noteTimer);
       gameHandle?.destroy?.();
       // 还在等人 → 直接退房，别让房间空占 60 秒；对局进行中 → 只断开，保留座位，回来能接着玩。

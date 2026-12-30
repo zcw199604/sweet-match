@@ -168,6 +168,23 @@ test('掉线后自动重连：用原来的令牌，换新的连接，重新 sync
   assert.equal(log.reconnected.at(-1), 'tok-2', '第二次掉线用的是新连接的令牌');
 });
 
+test('latency：转自连接层，掉线就清空，重连后以新连接为准', async () => {
+  const { session, log } = make(), seen = [];
+  session.on('latency', (ms) => seen.push(ms));
+  await session.create();
+  assert.equal(session.latency, null);
+  const old = log.rooms[0];
+  old.onLatency(40); old.onLatency(40); old.onLatency(55);
+  assert.deepEqual(seen, [40, 55]);
+  old.drop();
+  assert.equal(session.latency, null);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(session.status, 'live');
+  old.onLatency(999);
+  log.rooms[1].onLatency(60);
+  assert.deepEqual(seen, [40, 55, null, 60]);
+});
+
 test('重连一直失败 → 关闭，原因是 lost，并清掉本机记录', async () => {
   const { session, log, storage } = make({}, { failReconnect: 99 });
   await session.create();

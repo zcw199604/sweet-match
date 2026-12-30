@@ -14,7 +14,7 @@ import { initRecent, noteOpened, showRecent } from './recent.js';
 import { initOpsHome, showOpsHome } from './ops-home.js';
 import { getPref, initPrefs, setPref } from './prefs.js';
 import { ONLINE_GAMES, isOnlineGame } from './online-games.js';
-import { createModeTabs, mountOnlineShell } from './online-shell.js';
+import { createModeTabs, mountOnlineShell, showLatency } from './online-shell.js';
 import { Session, friendlyError, hasResume, isCode, normalizeCode, resolveServerUrl } from './net-session.js';
 import {
   ballPainter, ballShades, DEFAULT_THEME, drawThemeArena, drawThemeBackdrop, drawThemeBase, drawThemeCraft,
@@ -469,6 +469,8 @@ function setOnlineInfo(text, error = false) {
   node.textContent = text;
   node.style.color = error ? '#bc5d6d' : '';
 }
+// 只有泡噗、山山兔这几个走在线房间；别的游戏的角标归它们自己的联机外壳管
+const renderCoopLatency = () => { if (MODES.includes(mode)) showLatency($('#game-stage'), onlineSession?.latency ?? null); };
 function coopPeerHint(session) {
   const peer = session.seats[1 - session.seat] ?? 'empty';
   if (lan.role === 'host') return peer === 'online' ? '玩家 2 已加入。' : peer === 'offline' ? '玩家 2 掉线了，等待重连……' : '等待玩家 2 加入……';
@@ -492,6 +494,8 @@ async function coopConnect(role, run, busyText) {
     setLinkState(true); setHint(text);
     if (role === 'host') { $('#online-code').value = session.code; $('#online-copy').hidden = false; setOnlineInfo(`${text} 把房间码发给朋友，再选择一个游戏。`); }
   });
+  session.on('latency', renderCoopLatency);
+  renderCoopLatency();
   session.on('status', (status) => {
     if (onlineSession !== session) return;
     if (status === 'reconnecting') { setLinkState(false); setHint('连接中断，正在重连……', true); }
@@ -608,6 +612,8 @@ function buildStageContent() {
   stopClassic();
   stopKit();
   clearModeTabs();
+  showLatency(stage, null);
+  renderCoopLatency();
   $('#game-link').hidden = Boolean(CLASSIC_GAMES[mode] || EMBED_GAMES[mode] || KIT_GAMES[mode]);
   $('#game-board').hidden = Boolean(CLASSIC_GAMES[mode] || EMBED_GAMES[mode] || (KIT_GAMES[mode] && !KIT_GAMES[mode].board));
   if (CLASSIC_GAMES[mode]) return buildClassicStage(stage, meta);

@@ -42,6 +42,12 @@
 .online-note.bad{color:#ffb4c2}
 .online-bar .online-ghost{min-height:34px;padding:5px 12px;font-size:12px}
 @media(max-width:480px){.online-bar{font-size:12px;gap:4px 10px;padding:6px 10px}}
+/* 延迟角标：贴在舞台右上角那条空白里（全屏时舞台就是整个屏幕），不占位置、不挡点击 */
+#game-stage[data-latency]{position:relative}
+#game-stage[data-latency]::before{content:attr(data-latency);position:absolute;top:4px;right:max(14px,env(safe-area-inset-right));z-index:2;pointer-events:none;font:700 10px/1.4 'DM Mono',ui-monospace,monospace;color:var(--green)}
+@media(max-width:800px){#game-stage[data-latency]::before{top:2px}body:not(.game-full) #game-stage[data-latency]{padding-top:18px}}   /* 手机上舞台的上边距不够放一行字 */
+#game-stage[data-latency-level=fair]::before{color:var(--yellow)}
+#game-stage[data-latency-level=poor]::before{color:#ff8fa3}
 .online-game{min-width:0}
 .online-shell .classic-game{margin:0 auto}
 
