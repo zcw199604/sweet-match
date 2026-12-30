@@ -476,7 +476,7 @@ function setOnlineInfo(text, error = false) {
   node.style.color = error ? '#bc5d6d' : '';
 }
 // 只有泡噗、山山兔这几个走在线房间；别的游戏的角标归它们自己的联机外壳管
-const renderCoopLatency = () => { if (MODES.includes(mode)) showLatency($('#game-stage'), onlineSession?.latency ?? null); };
+const renderCoopLatency = () => { if (MODES.includes(mode)) showLatency($('#game-stage'), onlineSession); };
 function coopPeerHint(session) {
   const peer = session.seats[1 - session.seat] ?? 'empty';
   if (lan.role === 'host') return peer === 'online' ? '玩家 2 已加入。' : peer === 'offline' ? '玩家 2 掉线了，等待重连……' : '等待玩家 2 加入……';
@@ -487,7 +487,7 @@ async function coopConnect(role, run, busyText) {
   setOnlineInfo(busyText);
   let session = null;
   try {
-    session = new Session({ url: coopServer(), game: 'coop' });
+    session = new Session({ url: coopServer(), game: 'coop', p2p: true });
     await run(session);
   } catch (error) { return setOnlineInfo(friendlyError(error), true); }
   onlineSession = session;
@@ -501,6 +501,13 @@ async function coopConnect(role, run, busyText) {
     if (role === 'host') { $('#online-code').value = session.code; $('#online-copy').hidden = false; setOnlineInfo(`${text} 把房间码发给朋友，再选择一个游戏。`); }
   });
   session.on('latency', renderCoopLatency);
+  let wasDirect = false;
+  session.on('direct', (ms) => {
+    if (onlineSession !== session) return;
+    renderCoopLatency();
+    if (wasDirect && ms === null) { if (role === 'host') broadcastSnapshot(true); else sendNetwork({ type: 'hello' }); }   // 直连断了，路上的包可能丢了：重新对一次棋盘
+    wasDirect = ms !== null;
+  });
   renderCoopLatency();
   session.on('status', (status) => {
     if (onlineSession !== session) return;

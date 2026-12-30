@@ -10,6 +10,7 @@ const SAVE = store('pao-wallshot');
 const LEVEL_IDS = Object.keys(BOT_LEVELS);
 const ZOOM = 2.1;
 const SEND_EVERY = 70;              // 联机时移动 / 瞄准的上报间隔（毫秒）
+const PEER_EVERY = 30;               // 有直连时给对方看的画面多久发一次
 const TRAIL_MS = 1800;              // 准星轨迹留多久
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -131,6 +132,7 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   let wallCache = { key: '', canvas: null };
   const backdrops = new Map();
   let lastBeep = -1;
+  let peerSeen = null;            // 联机直连时对方最近一次直接发来的画面
   const sx = (x) => L.ox + x * L.s;
   const sy = (y) => L.gy - y * L.s;
 
@@ -155,17 +157,44 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
   }
   function onlineDriver() {
     let recvAt = performance.now();
+    let sent = { key: '', at: 0 };
     return {
       local: false,
       get seat() { return online.seat; },
       view(now) {
         const v = online.view;
-        return v ? { ...v, left: Math.max(0, v.left - (now - recvAt)) } : null;
+        return v ? fresher({ ...v, left: Math.max(0, v.left - (now - recvAt)) }) : null;
+      },
+      // 有直连时，把对方本来就看得见的东西直接发过去：准星，或者从洞口、窗口露出来的身体。藏好了就只说「看不见」，位置不出这台浏览器。
+      show(v, seen, now) {
+        if (online.direct === null) { sent.key = ''; return; }
+        const message = { round: online.round, turn: v.turn, shots: v.shotCount, ...seen }, key = JSON.stringify(message);
+        if (key === sent.key || now - sent.at < PEER_EVERY) return;
+        sent = { key, at: now };
+        online.sendPeer(message);
       },
       send: (action) => online.send(action),
       update() {},
       received() { recvAt = performance.now(); }
     };
+  }
+
+  // 对方直接发来的画面比服务端转的新，盖在服务端的视图上。只影响画面：打没打中、什么时候换边仍然只听服务端的。
+  function fresher(v) {
+    const p = peerSeen;
+    if (!p || p.round !== online.round || p.turn !== v.turn || (v.phase !== 'hide' && v.phase !== 'aim')) return v;
+    if (v.seat !== v.sniper) return p.aim ? { ...v, aim: p.aim } : v;
+    return p.shots === v.shotCount && p.body !== undefined ? { ...v, body: p.body } : v;   // 墙上刚多了个洞、对方还没按新的洞算过，先用服务端的
+  }
+  function onPeer(m) {
+    const num = Number.isFinite, body = m?.body, aimed = m?.aim;
+    if (!m || !num(m.turn)) return;
+    peerSeen = {
+      round: m.round, turn: m.turn, shots: m.shots,
+      aim: aimed && num(aimed.x) && num(aimed.y) ? { x: clamp(aimed.x, 0, WALL.W), y: clamp(aimed.y, 0, WALL.H) } : null,
+      body: body === null ? null : body && num(body.x) && POSES.includes(body.pose) ? { x: clamp(body.x, RULES.EDGE, WALL.W - RULES.EDGE), pose: body.pose, face: body.face === -1 ? -1 : 1, cool: 0 } : undefined
+    };
+    shell.poke();
   }
 
   const roleOf = (v) => (v.seat === v.sniper ? 'sniper' : 'hider');
@@ -335,6 +364,10 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
       aim = { x: clamp(aim.x, 0, WALL.W), y: clamp(aim.y, 0, WALL.H) };
       const key = `${aim.x.toFixed(1)}|${aim.y.toFixed(1)}`;
       if (key !== sentKey && (driver.local || now - sentAt >= SEND_EVERY)) { sentKey = key; sentAt = now; driver.send({ type: 'aim', x: aim.x, y: aim.y }, now); }
+    }
+    if (live) {
+      if (role === 'sniper') driver.show?.(v, { aim: { x: Math.round(aim.x * 10) / 10, y: Math.round(aim.y * 10) / 10 } }, now);
+      else if (me) driver.show?.(v, { body: exposedParts(me, v.holes, MAPS[v.map]).length ? { x: Math.round(me.x * 10) / 10, pose: me.pose, face: me.face } : null }, now);
     }
     trackAim(v, role, now, dt);
     // 新的一枪：洞口碎屑、命中飘字、声音
@@ -769,7 +802,7 @@ export function mountWallshot(wrap, { onHud = () => {}, onButtons = () => {}, on
     if (v && v.phase === 'ready' && !v.ready[online.seat]) online.send({ type: 'ready' });
     shell.poke();
   }
-  if (online) offs.push(online.on('state', onlineSync));
+  if (online) offs.push(online.on('state', onlineSync), online.on('peer', onPeer), online.on('direct', (ms) => { if (ms === null) peerSeen = null; }));
 
   begin();
   if (online) onlineSync();

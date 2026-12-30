@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '../../net-client.js';
-import { startServer, until, wait } from './helpers.js';
+import { pair, startServer, until, wait } from './helpers.js';
 
 function watchNet(room) {
   const box = { state: null, net: [] };
@@ -83,4 +83,27 @@ test('coop：房主和客人掉线 60 秒内能重连并继续转发', async (t)
   host.send('net', { type: 'snapshot', state: { again: true } });
   await until(() => seenB.net.length === 1, { what: '重连后继续收到' });
   void seenG;
+});
+
+test('rtc 信令：两人房原样转给对方；太大的丢掉；三人房没有「对方」，不转', async (t) => {
+  const { url, host, guest } = await coop(t);
+  const got = [];
+  host.onMessage('rtc', (m) => got.push(m));
+  guest.send('rtc', { id: 'big', sdp: 'x'.repeat(20 * 1024) });
+  guest.send('rtc', 'text');
+  guest.send('rtc', { id: 'a', ice: { candidate: 'c' } });
+  await until(() => got.length, { what: '信令到了' });
+  assert.deepEqual(got, [{ id: 'a', ice: { candidate: 'c' } }]);
+
+  const { a, b } = await pair(url, 'wallshot');
+  const direct = new Promise((resolve) => b.onMessage('rtc', resolve));
+  a.send('rtc', { id: 'w' });
+  assert.deepEqual(await direct, { id: 'w' });
+
+  const c = await new Client(url).create('doudizhu', { humans: 3 }), seenC = watchNet(c);
+  await until(() => seenC.state?.code, { what: '房间码' });
+  const d = await new Client(url).join('doudizhu', { code: seenC.state.code });
+  d.onMessage('rtc', () => assert.fail('三人房不该转'));
+  c.send('rtc', { id: 'x' });
+  await wait(100);
 });

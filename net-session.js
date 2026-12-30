@@ -1,6 +1,7 @@
 // 联机客户端：连接、房间码、断线重连、刷新后接着玩。不碰 DOM，连接层和存储都可以注入，所以 Node 里就能测。
 // 服务端见 server/（Cloudflare Durable Objects，每个房间一份权威状态），连接层是 net-client.js。
 import * as netClient from './net-client.js';
+import { PeerLink } from './net-p2p.js';
 
 export const SERVER_PORT = 2567;
 const STORE_KEY = 'pao-net-room';
@@ -44,15 +45,25 @@ export function hasResume(storage, game) {
 }
 
 export class Session {
-  constructor({ sdk = netClient, url, game, storage = null, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  // p2p：两人房可以开。先走服务端，同时在后台打洞，通了就多一条直连；怎么用见 sendNet 和 sendPeer。测试可以传 { RTC } 换掉浏览器的实现。
+  constructor({ sdk = netClient, url, game, storage = null, p2p = false, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
     Object.assign(this, { sdk, url, game, storage, wait });
     this.room = null;
     this.payload = null;        // 服务端最近一次推来的 state 消息
     this.status = 'idle';       // idle | live | reconnecting | closed
     this.latency = null;        // 到服务端的往返毫秒数；没连上或还没测到是 null
+    this.direct = null;         // 和对方直连的往返毫秒数；没有直连是 null
+    this.snapSent = 0;          // 快照编号：换路时旧快照可能后到，按编号丢掉
+    this.snapSeen = 0;
     this.closeReason = null;    // 'left' | 'lost' | 'taken'
     this.closing = false;       // 正在离开：'left' 放弃座位 | 'away' 只是断开
-    this.listeners = { state: new Set(), reject: new Set(), notice: new Set(), status: new Set(), net: new Set(), latency: new Set() };
+    this.listeners = { state: new Set(), reject: new Set(), notice: new Set(), status: new Set(), net: new Set(), latency: new Set(), direct: new Set(), peer: new Set() };
+    this.link = !p2p ? null : new PeerLink({
+      ...(typeof p2p === 'object' ? p2p : {}),
+      signal: (message) => { if (this.status === 'live') this.room.send('rtc', message); },
+      onData: (type, payload) => { if (type === 'net') this.#net(payload); else if (type === 'peer') this.#emit('peer', payload); },
+      onChange: (ms) => { this.direct = ms; this.#emit('direct', ms); }
+    });
   }
 
   on(type, fn) {
@@ -64,9 +75,18 @@ export class Session {
     if (status === this.status) return;
     this.status = status;
     if (status !== 'live') this.#setLatency(null);
+    this.#updateLink();
     this.#emit('status', status);
   }
   #setLatency(ms) { if (ms !== this.latency) { this.latency = ms; this.#emit('latency', ms); } }
+
+  // 自己或对方暂时掉线时，已经通了的直连留着（好坏由它自己的心跳判断）；对方离开、自己离开才断。
+  #updateLink() {
+    if (!this.link) return;
+    const peer = this.seats[1 - this.seat];
+    if (this.status === 'closed' || this.closing || peer === 'empty') return this.link.close();
+    this.link.update({ ready: this.status === 'live' && peer === 'online', driver: this.seat === 1 });
+  }
 
   get state() { return this.payload; }
   get view() { return this.payload?.view ?? null; }
@@ -104,10 +124,22 @@ export class Session {
     this.room.send('action', action);
   }
 
-  // 实时合作游戏（coop 房间）：游戏跑在房主的浏览器里，这里只是把包原样交给服务端转给对方，收到的包从 'net' 事件出来。
+  // 实时合作游戏（coop 房间）：游戏跑在房主的浏览器里，这里只是把包交给对方：有直连走直连，没有就由服务端转。收到的包从 'net' 事件出来。
   sendNet(message) {
-    if (this.status === 'live') this.room.send('net', message);
+    const packet = message.type === 'snapshot' ? { ...message, n: this.snapSent += 1 } : message;
+    if (this.link?.send('net', packet)) return;
+    if (this.status === 'live') this.room.send('net', packet);
   }
+  #net(message) {
+    if (message?.type === 'snapshot' && Number.isInteger(message.n)) {   // 旧版页面发来的没有编号，照收
+      if (message.n <= this.snapSeen) return;
+      this.snapSeen = message.n;
+    }
+    this.#emit('net', message);
+  }
+
+  // 只走直连、没有直连就不发的包，从对方的 'peer' 事件出来。给服务端权威的游戏提前显示画面用，不能拿来定输赢。
+  sendPeer(message) { this.link?.send('peer', message); }
 
   // 再来一局：对局结束后一方提议、另一方同意才开始；swap=true 表示交换先后手。对方已经提议时再发同样的参数就是同意。
   proposeRematch(swap = false) {
@@ -122,6 +154,7 @@ export class Session {
   // 主动退出：服务端会把没打完的对局判给对方，所以要先问过玩家。
   async leave() {
     this.closing = 'left';
+    this.link?.close();
     this.#forget();
     try { await this.room?.leave(true); } catch { /* 连接已经断了 */ }
     this.closeReason = 'left';
@@ -130,16 +163,18 @@ export class Session {
   // 只是离开这个页面（回大厅、切回本地）：断开连接但保留座位，回来还能接着玩。
   async suspend() {
     this.closing = 'away';
+    this.link?.close();
     try { await this.room?.leave(false); } catch { /* 连接已经断了 */ }
     this.#setStatus('closed');
   }
 
   #attach(room) {
     this.room = room;
-    room.onMessage('state', (payload) => { this.payload = payload; this.#save(); this.#emit('state', payload); });
+    room.onMessage('state', (payload) => { this.payload = payload; this.#save(); this.#updateLink(); this.#emit('state', payload); });
     room.onMessage('reject', (m) => this.#emit('reject', m?.message ?? '操作被拒绝'));
     room.onMessage('notice', (m) => this.#emit('notice', m?.text ?? ''));
-    room.onMessage('net', (m) => this.#emit('net', m));
+    room.onMessage('net', (m) => this.#net(m));
+    room.onMessage('rtc', (m) => { if (!this.closing) this.link?.receive(m); });
     room.onLatency = (ms) => { if (this.room === room && this.status === 'live') this.#setLatency(ms); };
     room.onLeave((code) => this.#dropped(code));
     this.#setStatus('live');

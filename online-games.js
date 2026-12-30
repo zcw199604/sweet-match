@@ -1,6 +1,6 @@
 // 哪些游戏支持联机，以及各自在联机外壳里怎么挂载。新游戏：先在 server/adapters/ 写适配器，再在这里加一行。
 // lead：大厅里的一句说明（棋类用默认文案）；seats：座位对应的称呼（和服务端的座位顺序一致）；seatName(seat, view)：称呼要看对局内容时用它（飞行棋的队伍）；
-// leaveWarning(view)：对局中离开时的确认文案（返回空用默认的「判对手获胜」）；race：竞速游戏；noSwap：没有先后手可换（再来一局不提供「换边」）；options：创建房间时玩家能选的项目（键名要和服务端适配器的 init 对上）。
+// leaveWarning(view)：对局中离开时的确认文案（返回空用默认的「判对手获胜」）；race：竞速游戏；p2p：两人之间再打洞直连（game 用 online.sendPeer / 'peer' 事件，见 net-session.js）；noSwap：没有先后手可换（再来一局不提供「换边」）；options：创建房间时玩家能选的项目（键名要和服务端适配器的 init 对上）。
 export const ONLINE_GAMES = {
   gomoku: { seats: ['黑方', '白方'], load: () => import('./arcade/gomoku.js'), mount: 'mountGomoku' },
   reversi: { seats: ['黑方', '白方'], load: () => import('./board-games.js'), mount: 'mountReversi' },
@@ -44,7 +44,7 @@ export const ONLINE_GAMES = {
     load: () => import('./minesweeper.js'), mount: 'mountMinesweeper'
   },
   wallshot: {
-    seats: ['玩家 1', '玩家 2'], noSwap: true,
+    seats: ['玩家 1', '玩家 2'], noSwap: true, p2p: true,
     lead: '隔墙狙击：两人轮流，一个躲在墙后、一个隔着墙打三枪。躲的人在哪、打没打中都由服务器判定，谁也看不到对方屏幕上的东西。先手随机。',
     boxClass: 'canvas-wrap',
     load: () => import('./wallshot.js'), mount: 'mountWallshot'

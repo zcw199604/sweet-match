@@ -61,7 +61,7 @@ export class ArcadeRoom extends Room {
     if (type === 'action') this.handleAction(player, payload);
     else if (type === 'rematch') this.handleRematch(player, payload);
     else if (type === 'rematch-clear') this.clearRematch(player);
-    else super.message(player, type);
+    else super.message(player, type, payload);
   }
 
   // 状态往前走了一步：版本号 +1，广播，存盘。

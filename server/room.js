@@ -2,9 +2,13 @@
 //   io.send(player, type, payload)  发给这个玩家（不在线就丢掉）
 //   io.save()                       状态变了，稍后存盘
 // 玩家：{ token, seat, offlineAt }，token 只有本人知道（重连凭证），offlineAt 为 null 表示在线。
+const RTC_MAX_CHARS = 16 * 1024;
+const RATE_PER_SECOND = 80, RATE_BURST = 160;
+
 export class Room {
   constructor(io, { code, game, players = [] }) {
     Object.assign(this, { io, code, game, players });
+    this.buckets = new Map();      // 转发限速，按 token 记
     this.closed = false;           // 房间已经没有意义（比如中继房间的房主走了），由外壳负责关掉
   }
 
@@ -28,9 +32,35 @@ export class Room {
   joined() { this.pushAll(); }
   drop(player, now) { player.offlineAt = now; this.pushAll(); }
   back(player) { player.offlineAt = null; this.pushAll(); }
-  leave(player) { this.players = this.players.filter((p) => p !== player); }
+  leave(player) {
+    this.players = this.players.filter((p) => p !== player);
+    this.buckets.delete(player.token);
+  }
 
-  message(player, type) { if (type === 'sync') this.push(player); }
+  message(player, type, payload) {
+    if (type === 'sync') this.push(player);
+    else if (type === 'rtc') this.signal(player, payload);
+  }
+
+  // 两个浏览器打洞用的信令（net-p2p.js）：原样转给对方，不看内容。只有两人房有「对方」。
+  signal(player, message) {
+    if (this.seatCount !== 2 || !message || typeof message !== 'object' || !this.allow(player)) return;
+    if (JSON.stringify(message).length > RTC_MAX_CHARS) return;
+    const peer = this.playerAt(1 - player.seat);
+    if (peer) this.io.send(peer, 'rtc', message);
+  }
+
+  // 一方转给另一方的包限速：超了返回 false，由调用方丢掉。
+  allow({ token }) {
+    const now = Date.now(), bucket = this.buckets.get(token) ?? { tokens: RATE_BURST, at: now };
+    bucket.tokens = Math.min(RATE_BURST, bucket.tokens + (now - bucket.at) / 1000 * RATE_PER_SECOND);
+    bucket.at = now;
+    this.buckets.set(token, bucket);
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  }
+
   pushAll() { for (const player of this.players) this.push(player); }
   push(player) { this.io.send(player, 'state', this.stateFor(player)); }
 

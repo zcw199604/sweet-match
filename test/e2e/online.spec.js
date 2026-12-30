@@ -705,7 +705,7 @@ test('泡噗 2 在线房间：房主建房选游戏，客人用房间码加入�
   await b.locator('#close-link').click();
   await expect(b.locator('#game.active .game-canvas')).toBeVisible({ timeout: 10_000 });   // 房主的快照把客人带进了游戏
   await expect(b.locator('#seat-text')).toContainText('玩家 2');
-  for (const page of [a, b]) await expect(page.locator('#game-stage')).toHaveAttribute('data-latency', /^延迟 \d+ ms$/);
+  for (const page of [a, b]) await expect(page.locator('#game-stage')).toHaveAttribute('data-latency', /^直连 \d+ ms$/, { timeout: 10_000 });   // 后台打洞通了就换过去
   expect(await a.evaluate(() => window.__arcade.state.players.length)).toBe(2);
 
   const before = await a.evaluate(() => window.__arcade.state.players[1].tx);
@@ -747,6 +747,62 @@ test('山山兔在线房间：邀请链接直接加入；错误房间码有提�
   expect(b.url()).not.toContain('coop=');
   await expect(b.locator('#link-state')).toContainText('玩家 2');
   expect(await b.evaluate(() => window.__arcade.mode)).toBe('surge');
+  expect([...a.errors, ...b.errors]).toEqual([]);
+  await a.context().close(); await b.context().close();
+});
+
+// ---------- 直连（net-p2p.js）：先走服务端，后台打洞，通了切过去 ----------
+// 记下这个页面经服务端发出的包（[类型, 内容]），用来确认走的是哪条路
+const spyRelay = (page) => page.addInitScript(() => {
+  window.__relayed = [];
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) { if (data !== 'ping') window.__relayed.push(JSON.parse(data)); return send.call(this, data); };
+});
+const relayedSnaps = (page) => page.evaluate(() => window.__relayed.filter(([type, m]) => type === 'net' && m.type === 'snapshot').length);
+async function coopPair(browser, prepare) {
+  const a = await player(browser, 'A'), b = await player(browser, 'B');
+  for (const page of [a, b]) { await spyRelay(page); await prepare?.(page); }
+  await a.goto('/'); await a.locator('body[data-ready]').waitFor();
+  await a.locator('#open-link').click();
+  await a.locator('#online-create').click();
+  await expect(a.locator('#online-copy')).toBeVisible();
+  const code = await a.locator('#online-code').inputValue();
+  await a.locator('#close-link').click();
+  await a.locator('.arcade-card[data-mode="pop3"]').click();
+  await b.goto(`/?coop=${code}`);
+  await b.locator('#close-link').click();
+  await expect(b.locator('#game.active .game-canvas')).toBeVisible({ timeout: 10_000 });
+  return { a, b };
+}
+const badge = (page) => page.locator('#game-stage');
+
+test('直连：通了以后快照不再经过服务端；直连断掉自动切回服务端，画面继续同步', async ({ browser }) => {
+  // 把数据通道留个把手，测试里用它模拟网络断掉：发不出也收不到，没有关闭事件；之后的打洞也都失败
+  const { a, b } = await coopPair(browser, (page) => page.addInitScript(() => {
+    const send = RTCDataChannel.prototype.send, offer = RTCPeerConnection.prototype.setLocalDescription;
+    RTCDataChannel.prototype.send = function (data) { if (!window.__cut) send.call(this, data); };
+    RTCPeerConnection.prototype.setLocalDescription = function (...args) { return window.__cut ? Promise.reject(new Error('cut')) : offer.apply(this, args); };
+  }));
+  for (const page of [a, b]) await expect(badge(page)).toHaveAttribute('data-latency', /^直连 \d+ ms$/, { timeout: 10_000 });
+  const before = await relayedSnaps(a);
+  await a.waitForTimeout(1000);
+  expect(await relayedSnaps(a)).toBe(before);
+  for (const page of [a, b]) await page.evaluate(() => { window.__cut = true; });
+  for (const page of [a, b]) await expect(badge(page)).toHaveAttribute('data-latency', /^中转 \d+ ms$/, { timeout: 5_000 });
+  await expect.poll(() => relayedSnaps(a)).toBeGreaterThan(before + 3);
+  // 客人的操作照样到得了房主
+  const x = await a.evaluate(() => window.__arcade.state.players[1].tx);
+  await b.keyboard.down('a'); await b.waitForTimeout(400); await b.keyboard.up('a');
+  await expect.poll(() => a.evaluate(() => window.__arcade.state.players[1].tx)).not.toBe(x);
+  expect([...a.errors, ...b.errors]).toEqual([]);
+  await a.context().close(); await b.context().close();
+});
+
+test('直连：浏览器没有 WebRTC 时一直走服务端，和以前一样能玩', async ({ browser }) => {
+  const { a, b } = await coopPair(browser, (page) => page.addInitScript(() => { delete window.RTCPeerConnection; }));
+  for (const page of [a, b]) await expect(badge(page)).toHaveAttribute('data-latency', /^中转 \d+ ms$/);
+  const before = await relayedSnaps(a);
+  await expect.poll(() => relayedSnaps(a)).toBeGreaterThan(before + 3);
   expect([...a.errors, ...b.errors]).toEqual([]);
   await a.context().close(); await b.context().close();
 });

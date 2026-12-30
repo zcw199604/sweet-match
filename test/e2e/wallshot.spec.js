@@ -92,10 +92,55 @@ test('隔墙狙击 联机：两人进房后自动开局，一人狙一人躲，�
   await expect.poll(() => game(hider, (g) => Math.hypot(g.rivalAim.x - 60, g.rivalAim.y - 150))).toBeLessThan(3);
   const trail = await game(hider, (g) => g.trail);
   expect(trail.length).toBeGreaterThan(3);
-  expect(Math.hypot(trail[0].x - from.x, trail[0].y - from.y)).toBeLessThan(30);
+  // 起点那个点可能刚好满 1.8 秒被清掉，剩下的第一个点是平滑跟随迈出的第一步（全程约 150，一步约 40）
+  expect(Math.hypot(trail[0].x - from.x, trail[0].y - from.y)).toBeLessThan(75);
   await game(shooter, (g, p) => g.fireAt(p.x, p.y), await game(hider, (g) => g.headSpot));
   await expect(shooter.locator('.kit-card')).toContainText('你赢了', { timeout: 8000 });
   await expect(hider.locator('.kit-card')).toContainText('对手获胜');
   await expect(shooter.locator('.online-after')).toContainText('再来一局');
   expect([...a.errors, ...b.errors]).toEqual([]);
+});
+
+test('隔墙狙击 直连：对方的准星直接传过来；藏好的位置不发给对方；命中仍由服务端判', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', '联机流程只在桌面跑一遍');
+  test.setTimeout(45_000);
+  const a = await player(browser, 'A'), b = await player(browser, 'B');
+  for (const p of [a, b]) {
+    await p.addInitScript(() => {
+      window.__direct = [];
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (data) { const [type, m] = JSON.parse(data); if (type === 'peer') window.__direct.push(m); return send.call(this, data); };
+      // 服务端转来的准星一律改成角落里的固定点：下面看到的准星只可能来自直连
+      const get = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data').get;
+      Object.defineProperty(MessageEvent.prototype, 'data', { configurable: true, get() {
+        const data = get.call(this);
+        if (!(this.target instanceof WebSocket) || typeof data !== 'string' || !data.startsWith('["state"')) return data;
+        const m = JSON.parse(data);
+        if (m[1].view?.aim) m[1].view.aim = { x: 1, y: 1 };
+        return JSON.stringify(m);
+      } });
+    });
+    await p.goto('/'); await p.locator('body[data-ready]').waitFor(); await p.locator('.arcade-card[data-mode="wallshot"]').click(); await p.locator('.mode-tab[data-tab="online"]').click();
+  }
+  await a.locator('.online-primary').click();
+  const code = (await a.locator('.online-code').innerText()).trim();
+  await b.locator('.online-join input').fill(code);
+  await b.locator('.online-join .online-secondary').click();
+  for (const p of [a, b]) await expect(p.locator('#game-stage')).toHaveAttribute('data-latency', /^直连 \d+ ms$/, { timeout: 10_000 });
+  const [shooter, hider] = (await game(a, (g) => g.view.seat)) === (await game(a, (g) => g.view.sniper)) ? [a, b] : [b, a];
+  const box = await shooter.locator('.kit-wrap canvas').boundingBox(), spot = await game(shooter, (g) => g.spot(60, 150));
+  expect(spot.y).toBeGreaterThan(box.y);
+  await shooter.mouse.move(spot.x, spot.y, { steps: 6 });
+  await expect.poll(() => game(hider, (g) => Math.hypot(g.rivalAim.x - 60, g.rivalAim.y - 150))).toBeLessThan(3);
+  // 开局的位置都藏得住：发给对方的只有「看不见」，没有坐标
+  const sent = await hider.evaluate(() => window.__direct);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.every((m) => m.body === null && !('x' in m) && !('pose' in m))).toBe(true);
+  expect(await game(shooter, (g) => g.view.body)).toBeNull();
+  await expect.poll(() => game(shooter, (g) => g.view.phase), { timeout: 9000 }).toBe('aim');
+  await game(shooter, (g, p) => g.fireAt(p.x, p.y), await game(hider, (g) => g.headSpot));
+  await expect(shooter.locator('.kit-card')).toContainText('你赢了', { timeout: 8000 });
+  await expect(hider.locator('.kit-card')).toContainText('对手获胜');
+  expect([...a.errors, ...b.errors]).toEqual([]);
+  await a.context().close(); await b.context().close();
 });

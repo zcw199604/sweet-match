@@ -19,10 +19,12 @@ const rivalState = (seats, seat) => {
 };
 
 // 舞台右上角的延迟角标（样式在 online.css）。写成舞台的属性，切换游戏重画舞台内容时不会丢；ms 为 null 就不显示。
-export function showLatency(stage, ms) {
+// session：支持直连的游戏标明现在走的是哪条路，直连时数字是到对方的往返；null 表示不在房间里。
+export function showLatency(stage, session) {
   if (!stage) return;
+  const ms = session?.direct ?? session?.latency ?? null;
   if (ms === null) { delete stage.dataset.latency; delete stage.dataset.latencyLevel; return; }
-  stage.dataset.latency = `延迟 ${ms} ms`;
+  stage.dataset.latency = `${!session.link ? '延迟' : session.direct === null ? '中转' : '直连'} ${ms} ms`;
   stage.dataset.latencyLevel = ms < 100 ? 'good' : ms < 250 ? 'fair' : 'poor';
 }
 
@@ -226,7 +228,7 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
     busy = true;
     showLobby(busyText, false);
     try {
-      const next = new Session({ url: serverUrl(), game, storage });
+      const next = new Session({ url: serverUrl(), game, storage, p2p: Boolean(cfg.p2p) });
       await run(next);
       if (!alive) { next.suspend(); return; }
       session = next;
@@ -234,8 +236,8 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
       session.on('status', onStatus);
       session.on('reject', (text) => note(text, true));
       session.on('notice', (text) => note(text, false));
-      session.on('latency', (ms) => { if (alive) showLatency(stage, ms); });
-      showLatency(stage, session.latency);
+      for (const type of ['latency', 'direct']) session.on(type, () => { if (alive) showLatency(stage, next); });
+      showLatency(stage, next);
       busy = false;
       refresh();
     } catch (error) {
