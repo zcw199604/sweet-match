@@ -64,7 +64,8 @@ function open(base, params) {
       if (type === 'joined') finish(resolve, new Connection(socket, payload.token));
       else finish(reject, new Error(payload?.message ?? '联机失败，请重试。'));
     }, { signal });
-    socket.addEventListener('close', () => finish(reject, new Error('closed unexpectedly')), { signal });
+    // 握手被拒时浏览器 error、close 都会触发，有的 Node 版本只有 error
+    for (const type of ['error', 'close']) socket.addEventListener(type, () => finish(reject, new Error('closed unexpectedly')), { signal });
   });
 }
 
