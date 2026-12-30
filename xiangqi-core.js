@@ -30,22 +30,35 @@ function sync(state, engine) {
   return state;
 }
 
+// 引擎不在 state 里。state 存盘再取出来（联机房间休眠、重启）之后没有对应的引擎，就从开局把走过的棋重放一遍；
+// 不能只按 fen 重建，那样会丢掉重复局面的历史，判不了和棋。
+function engineOf(state) {
+  let engine = engines.get(state);
+  if (!engine) {
+    engine = new Xiangqi();
+    engine.load(state.start);
+    for (const { from, to } of state.history) engine.move({ from, to });
+    engines.set(state, engine);
+  }
+  return engine;
+}
+
 export function createXiangqi({ fen } = {}) {
   const engine = new Xiangqi();
   if (fen && !engine.load(fen)) throw new Error('Invalid Xiangqi FEN');
-  const state = {};
+  const state = { start: engine.fen() };
   engines.set(state, engine);
   return sync(state, engine);
 }
 
 export function legalMoves(state, from) {
   if (state.phase !== 'playing') return [];
-  return engines.get(state).moves({ verbose: true, ...(from ? { square: from } : {}) });
+  return engineOf(state).moves({ verbose: true, ...(from ? { square: from } : {}) });
 }
 
 export function moveXiangqi(state, from, to) {
   if (state.phase !== 'playing') return { ok: false, reason: 'over' };
-  const engine = engines.get(state);
+  const engine = engineOf(state);
   const move = engine.move({ from, to });
   if (!move) return { ok: false, reason: 'illegal' };
   sync(state, engine);
@@ -53,7 +66,7 @@ export function moveXiangqi(state, from, to) {
 }
 
 export function undoXiangqi(state, count = 1) {
-  const engine = engines.get(state);
+  const engine = engineOf(state);
   let changed = false;
   for (let i = 0; i < count; i++) {
     if (!engine.undo()) break;
@@ -77,7 +90,7 @@ function material(engine, color) {
 // A shallow, deterministic reply search: enough for casual play, bounded for mobile.
 export function* xiangqiSearch(state) {
   if (state.phase !== 'playing') return null;
-  const engine = engines.get(state);
+  const engine = engineOf(state);
   const color = engine.turn();
   const moves = engine.moves({ verbose: true });
   let best = null, bestScore = -Infinity;

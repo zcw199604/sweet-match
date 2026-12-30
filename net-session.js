@@ -1,23 +1,24 @@
-// 联机客户端：连接、房间码、断线重连、刷新后接着玩。不碰 DOM，SDK 和存储都可以注入，所以 Node 里就能测。
-// 服务端见 server/（Colyseus，每个房间一份权威状态）。浏览器里的 SDK 是 vendor/colyseus/colyseus.js。
+// 联机客户端：连接、房间码、断线重连、刷新后接着玩。不碰 DOM，连接层和存储都可以注入，所以 Node 里就能测。
+// 服务端见 server/（Cloudflare Durable Objects，每个房间一份权威状态），连接层是 net-client.js。
+import * as netClient from './net-client.js';
 
-export const SERVER_DEFAULT = 'wss://wss-game.zcw.work';
 export const SERVER_PORT = 2567;
 const STORE_KEY = 'pao-net-room';
 const CONSENTED = 4000;                       // room.leave(true) 的关闭码，服务端据此判断是主动退出
+const TAKEN = 4002;                           // 同一个座位在别处连上了（见 server/room-object.js）
 const RETRY_MS = [500, 1000, 2000, 3000, 5000, 8000];
 
-// 和 server/code-room.js 一致：6 位数字。
+// 和 server/router.js 一致：6 位数字。
 export const normalizeCode = (text) => String(text ?? '').replace(/\D/g, '');
 export const isCode = (code) => /^\d{6}$/.test(code);
 
 const isLocalHost = (hostname) => /^(localhost|127\.0\.0\.1|\[::1\]|\d{1,3}(\.\d{1,3}){3}|[^.]+\.local)$/.test(hostname);
 const isSocketUrl = (value) => typeof value === 'string' && /^wss?:\/\/[^\s/]+/.test(value);
 
-// 线上页面只连线上服务；?net= 和本机存储的覆盖只在 localhost / 局域网地址下生效，
+// 线上页面只连自己域名下的 /api/room；?net= 和本机存储的覆盖只在 localhost / 局域网地址下生效，
 // 免得有人发个带 ?net= 的链接，把别人的对局引到他自己的服务器。
 export function resolveServerUrl({ search = '', stored = null, hostname = '' } = {}) {
-  if (!isLocalHost(hostname)) return SERVER_DEFAULT;
+  if (!isLocalHost(hostname)) return `wss://${hostname}`;
   const fromQuery = new URLSearchParams(search).get('net');
   if (isSocketUrl(fromQuery)) return fromQuery;
   if (isSocketUrl(stored)) return stored;
@@ -26,30 +27,11 @@ export function resolveServerUrl({ search = '', stored = null, hostname = '' } =
 
 export const shareUrl = (origin, game, code) => `${origin}/?game=${encodeURIComponent(game)}&room=${encodeURIComponent(code)}`;
 
-export function randomKey(cryptoLike = globalThis.crypto) {
-  const bytes = new Uint8Array(12);
-  cryptoLike.getRandomValues(bytes);
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-let sdkPromise = null;
-export function loadSdk(src = './vendor/colyseus/colyseus.js') {
-  if (globalThis.Colyseus) return Promise.resolve(globalThis.Colyseus);
-  sdkPromise ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.onload = () => (globalThis.Colyseus ? resolve(globalThis.Colyseus) : reject(new Error('联机组件加载失败')));
-    script.onerror = () => { sdkPromise = null; reject(new Error('联机组件加载失败，请检查网络后重试')); };
-    document.head.append(script);
-  });
-  return sdkPromise;
-}
-
-// 把 SDK 抛出的英文/内部错误换成玩家看得懂的话。
+// 把连接层抛出的英文/内部错误换成玩家看得懂的话。
 export function friendlyError(error) {
   const text = String(error?.message ?? error ?? '');
-  if (/房间码不对|no rooms? found|not found|locked|is full/i.test(text)) return '房间不存在，或者已经满员。请核对房间码。';
-  if (/fetch failed|Failed to fetch|NetworkError|Load failed|ECONN|ENOTFOUND|closed unexpectedly|timeout/i.test(text)) return '连不上联机服务器，请稍后重试。';
+  if (/房间不存在/.test(text)) return '房间不存在，或者已经满员。请核对房间码。';
+  if (/closed unexpectedly|timeout/.test(text)) return '连不上联机服务器，请稍后重试。';
   return text || '联机失败，请重试。';
 }
 
@@ -62,13 +44,13 @@ export function hasResume(storage, game) {
 }
 
 export class Session {
-  constructor({ sdk, url, game, storage = null, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), key = randomKey }) {
-    Object.assign(this, { sdk, url, game, storage, wait, key });
+  constructor({ sdk = netClient, url, game, storage = null, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+    Object.assign(this, { sdk, url, game, storage, wait });
     this.room = null;
     this.payload = null;        // 服务端最近一次推来的 state 消息
     this.status = 'idle';       // idle | live | reconnecting | closed
-    this.closeReason = null;    // 'left' | 'lost'
-    this.closing = false;
+    this.closeReason = null;    // 'left' | 'lost' | 'taken'
+    this.closing = false;       // 正在离开：'left' 放弃座位 | 'away' 只是断开
     this.listeners = { state: new Set(), reject: new Set(), notice: new Set(), status: new Set(), net: new Set() };
   }
 
@@ -91,7 +73,7 @@ export class Session {
 
   async create(options = {}) {
     const client = new this.sdk.Client(this.url);
-    this.#attach(await client.create(this.game, { ...options, hostKey: this.key() }));
+    this.#attach(await client.create(this.game, options));
   }
   async join(code) {
     const client = new this.sdk.Client(this.url);
@@ -132,7 +114,7 @@ export class Session {
 
   // 主动退出：服务端会把没打完的对局判给对方，所以要先问过玩家。
   async leave() {
-    this.closing = true;
+    this.closing = 'left';
     this.#forget();
     try { await this.room?.leave(true); } catch { /* 连接已经断了 */ }
     this.closeReason = 'left';
@@ -140,7 +122,7 @@ export class Session {
   }
   // 只是离开这个页面（回大厅、切回本地）：断开连接但保留座位，回来还能接着玩。
   async suspend() {
-    this.closing = true;
+    this.closing = 'away';
     try { await this.room?.leave(false); } catch { /* 连接已经断了 */ }
     this.#setStatus('closed');
   }
@@ -160,13 +142,19 @@ export class Session {
   async #dropped(code) {
     if (this.closing) return;
     if (code === CONSENTED) return this.#close('left');
+    if (code === TAKEN) {        // 复制标签页会带着同一份凭证。不重连（会互相顶）；记录留着，刷新这一页可以把座位拿回来
+      this.closeReason = 'taken';
+      return this.#setStatus('closed');
+    }
     const token = this.room.reconnectionToken;
     this.#setStatus('reconnecting');
     for (const delay of RETRY_MS) {
       await this.wait(delay);
       if (this.closing) return;
       try {
-        this.#attach(await new this.sdk.Client(this.url).reconnect(token));
+        const room = await new this.sdk.Client(this.url).reconnect(token);
+        if (this.closing) room.leave(this.closing === 'left');   // 等重连的时候玩家已经离开了，别把会话救活
+        else this.#attach(room);
         return;
       } catch { /* 再试 */ }
     }

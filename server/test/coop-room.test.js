@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Client } from '@colyseus/sdk';
-import { HOST_KEY, startServer, until, wait } from './helpers.js';
+import { Client } from '../../net-client.js';
+import { startServer, until, wait } from './helpers.js';
 
 function watchNet(room) {
   const box = { state: null, net: [] };
@@ -12,7 +12,7 @@ function watchNet(room) {
 }
 async function coop(t) {
   const { url } = await startServer(t);
-  const host = await new Client(url).create('coop', { hostKey: HOST_KEY });
+  const host = await new Client(url).create('coop');
   const seenH = watchNet(host);
   await until(() => seenH.state?.code, { what: '房间码' });
   const guest = await new Client(url).join('coop', { code: seenH.state.code });

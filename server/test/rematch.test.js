@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Client } from '@colyseus/sdk';
+import { Client } from '../../net-client.js';
 import { pair, play, startServer, until, watch, wait } from './helpers.js';
 
 const boot = async (t) => (await startServer(t)).url;

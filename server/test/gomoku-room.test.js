@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Client } from '@colyseus/sdk';
-import { pair, play, startServer, until, wait, watch } from './helpers.js';
+import { Client } from '../../net-client.js';
+import { pair, play, startServer, until, watch } from './helpers.js';
 
 test('gomoku room: two players play to a win, server rejects out-of-turn moves', async (t) => {
   const { url } = await startServer(t);
@@ -38,40 +38,18 @@ test('gomoku room: dropped client reconnects and gets the current state', async 
   assert.equal(seenA2.state.view.board[112].side, 1);
 });
 
-test('relay room (built-in): messages go to the other peers only, tagged with sender', async (t) => {
-  const { url } = await startServer(t);
-  const host = await new Client(url).create('relay', { maxClients: 2 });
-  const guest = await new Client(url).joinById(host.roomId);
-  const got = new Promise((resolve) => guest.onMessage('snapshot', resolve));
-  const echoed = []; host.onMessage('snapshot', (m) => echoed.push(m));
-  host.send('snapshot', { tick: 7 });
-  const [from, payload] = await got;
-  assert.equal(from, host.sessionId);
-  assert.deepEqual(payload, { tick: 7 });
-  await wait(60);                           // 「不会回显给发送者」是反向断言，只能等一小会儿
-  assert.equal(echoed.length, 0);
-});
+test('来源校验：只接受同域页面；没带 Origin 的、别的域名都拒绝；不是 WebSocket 的请求返回 426', async (t) => {
+  const { originAllowed } = await import('../router.js');
+  const from = (origin, url = 'https://game.example.com/api/room') => originAllowed(new Request(url, { headers: origin ? { origin } : {} }));
+  assert.equal(from('https://game.example.com'), true);
+  assert.equal(from('https://game.example.com.evil.com'), false);
+  assert.equal(from('https://evil.com'), false);
+  assert.equal(from('null'), false);
+  assert.equal(from(null), false);
 
-test('origin allowlist: matcher rules', async () => {
-  const { originMatcher } = await import('../index.js');
-  const ok = originMatcher(['https://a.example.com', 'https://*.pages.dev']);
-  assert.equal(ok('https://a.example.com'), true);
-  assert.equal(ok('https://x.pages.dev'), true);
-  assert.equal(ok('https://pages.dev'), false);
-  assert.equal(ok('https://evil.com'), false);
-  assert.equal(ok('https://a.example.com.evil.com'), false);
-  assert.equal(ok(null), false);
-  assert.equal(originMatcher([''])('https://anything'), true);
-});
-
-test('origin allowlist: websocket upgrade from a foreign origin is refused', async (t) => {
-  const { port } = await startServer(t, { allowedOrigins: ['https://good.example.com'] });
-  const probe = (origin) => fetch(`http://localhost:${port}/matchmake/create/gomoku`, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST' } });
-  assert.equal((await probe('https://good.example.com')).headers.get('access-control-allow-origin'), 'https://good.example.com');
-  assert.equal((await probe('https://evil.example.com')).headers.get('access-control-allow-origin'), 'null');
-  const status = await new Promise((resolve) => {
-    const ws = new WebSocket(`ws://localhost:${port}/anything`, { headers: { origin: 'https://evil.example.com' } });
-    ws.onerror = () => resolve('refused'); ws.onopen = () => { ws.close(); resolve('open'); };
-  });
-  assert.equal(status, 'refused');
+  const { host, url } = await startServer(t, { vars: { ALLOWED_ORIGINS: '' } });
+  assert.equal((await fetch(`http://${host}/api/room?op=create&game=gomoku`)).status, 426);
+  await assert.rejects(new Client(url).create('gomoku'), /closed unexpectedly/);
+  const ws = new WebSocket(`${url}/api/room?op=create&game=gomoku`, { headers: { origin: `http://${host}` } });
+  assert.equal(await new Promise((resolve) => { ws.onopen = () => { ws.close(); resolve('open'); }; ws.onerror = () => resolve('refused'); }), 'open');
 });

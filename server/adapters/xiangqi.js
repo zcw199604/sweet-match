@@ -1,6 +1,6 @@
 import { createXiangqi, moveXiangqi } from '../../xiangqi-core.js';
 
-// 象棋引擎挂在 state 对象上（WeakMap），所以这里原地推进，返回同一个对象。
+// 象棋引擎由核心按 state 对象记着（存盘取出后会自动重建），所以这里原地推进，返回同一个对象。
 // 视图只发 fen：客户端用 createXiangqi({ fen }) 重建棋盘并自己算可走的落点。
 export default {
   id: 'xiangqi',

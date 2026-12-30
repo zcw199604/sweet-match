@@ -1,5 +1,5 @@
 // 游玩记录的共享部分：校验、请求处理、存储，以及隐藏看板用的汇总函数。
-// 浏览器（activity.js、ops.html）和 Cloudflare Pages Function 都从这里取用；测试用内存存储，线上用 D1。
+// 浏览器（activity.js、ops.html）和 Worker（worker.js）都从这里取用；测试用内存存储，线上用 D1。
 // 一行 = 一段连续游玩（一个 sid）。时间一律存 UTC 毫秒，东八区只在展示和汇总时换算。
 import { BOARDS, GAMES, isBoard, isPlayerId, cleanName } from './leaderboard-core.js';
 

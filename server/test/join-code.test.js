@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Client } from '@colyseus/sdk';
-import { HOST_KEY, until, watch, pair, startServer } from './helpers.js';
+import { Client } from '../../net-client.js';
+import { until, watch, pair, startServer } from './helpers.js';
 
 const boot = async (t) => (await startServer(t)).url;
 const fails = async (promise) => { try { await promise; return null; } catch (e) { return e.message || String(e); } };
@@ -16,7 +16,7 @@ test('房间码：同时开很多房间，码都不重复', async (t) => {
   const url = await boot(t);
   const codes = new Set();
   for (let i = 0; i < 25; i++) {
-    const room = await new Client(url).create('gomoku', { hostKey: HOST_KEY });
+    const room = await new Client(url).create('gomoku');
     const seen = watch(room);
     await until(() => seen.state?.code, { what: '拿到房间码' });
     codes.add(seen.state.code);
@@ -24,10 +24,10 @@ test('房间码：同时开很多房间，码都不重复', async (t) => {
   assert.equal(codes.size, 25);
 });
 
-test('加入：带对房间码能进；没有码、码不对、没有创建者密钥都进不去', async (t) => {
+test('加入：带对房间码能进；没有码、码不对都进不去', async (t) => {
   const url = await boot(t);
   const { code } = await pair(url, 'xiangqi');      // 这个房间已满，另开一个等人的
-  const host = await new Client(url).create('xiangqi', { hostKey: HOST_KEY });
+  const host = await new Client(url).create('xiangqi');
   const seen = watch(host);
   const waiting = (await until(() => seen.state?.code, { what: '拿到房间码' }));
   assert.notEqual(waiting, code);
@@ -40,10 +40,11 @@ test('加入：带对房间码能进；没有码、码不对、没有创建者�
   assert.equal(seenGuest.state.seat, 1);
 });
 
-test('没有创建者密钥就建不了房间（创建者自己也要过 onAuth）', async (t) => {
+test('没有这个游戏就建不了房间，选项乱传也不会弄崩', async (t) => {
   const url = await boot(t);
-  assert.match(await fails(new Client(url).create('gomoku', {})) ?? '', /房间码不对/);
-  assert.match(await fails(new Client(url).create('gomoku', { hostKey: 'short' })) ?? '', /房间码不对/, '太短的密钥也不行');
+  assert.match(await fails(new Client(url).create('nope')) ?? '', /没有这个游戏/);
+  assert.match(await fails(new Client(url).create('toString')) ?? '', /没有这个游戏/);
+  for (const options of [null, [1], 'x', 5]) assert.equal(await fails(new Client(url).create('gomoku', options)), null);
 });
 
 test('房间已满：第三个人带着对的房间码也进不去', async (t) => {
@@ -54,18 +55,21 @@ test('房间已满：第三个人带着对的房间码也进不去', async (t) =
 
 test('房间码只对它所在的游戏有效', async (t) => {
   const url = await boot(t);
-  const host = await new Client(url).create('gomoku', { hostKey: HOST_KEY });
+  const host = await new Client(url).create('gomoku');
   const seen = watch(host);
   await until(() => seen.state?.code, { what: '拿到房间码' });
   assert.ok(await fails(new Client(url).join('xiangqi', { code: seen.state.code })));
 });
 
-test('创建者密钥只能用一次：拿同一个密钥再来一次占不到第二个座位', async (t) => {
+test('座位凭证：不会出现在发给任何人的状态里；编一个或拿别的房间的都回不去', async (t) => {
   const url = await boot(t);
-  const host = await new Client(url).create('gomoku', { hostKey: HOST_KEY });
-  const seen = watch(host);
-  await until(() => seen.state?.code, { what: '拿到房间码' });
-  const error = await fails(new Client(url).joinById(host.roomId, { hostKey: HOST_KEY }));
-  assert.match(error ?? '', /房间码不对/);
-  assert.equal(seen.state.seats.join(), 'online,empty', '第二个座位仍然空着');
+  const { a, b, seenA, seenB, code } = await pair(url, 'gomoku');
+  const secret = a.reconnectionToken.split('.')[1];
+  assert.ok(secret.length >= 32);
+  assert.equal(JSON.stringify([seenA.state, seenB.state]).includes(secret), false);
+  assert.notEqual(a.reconnectionToken, b.reconnectionToken);
+  assert.ok(await fails(new Client(url).reconnect(`${code}.nope`)));
+  assert.ok(await fails(new Client(url).reconnect(code)));
+  const other = await pair(url, 'gomoku');
+  assert.ok(await fails(new Client(url).reconnect(`${other.code}.${secret}`)));
 });

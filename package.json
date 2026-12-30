@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=30000 test/*.test.js server/test/*.test.js",
+    "dev": "wrangler dev --port 2567 --ip 0.0.0.0 --var ALLOWED_ORIGINS:*",
+    "deploy": "wrangler deploy",
     "lan": "node scripts/start-lan.js",
     "test:e2e": "playwright test",
     "vendor": "node scripts/vendor.js",
@@ -16,6 +18,9 @@
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.20.0",
     "@playwright/test": "1.63.0",
-    "three": "0.185.1"
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
+    "three": "0.185.1",
+    "wrangler": "4.177.0"
   }
 }

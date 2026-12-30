@@ -15,7 +15,7 @@ import { initOpsHome, showOpsHome } from './ops-home.js';
 import { getPref, initPrefs, setPref } from './prefs.js';
 import { ONLINE_GAMES, isOnlineGame } from './online-games.js';
 import { createModeTabs, mountOnlineShell } from './online-shell.js';
-import { Session, friendlyError, hasResume, isCode, loadSdk, normalizeCode, resolveServerUrl } from './net-session.js';
+import { Session, friendlyError, hasResume, isCode, normalizeCode, resolveServerUrl } from './net-session.js';
 import {
   ballPainter, ballShades, DEFAULT_THEME, drawThemeArena, drawThemeBackdrop, drawThemeBase, drawThemeCraft,
   drawThemeThruster, isTheme, paintThemeChip, resetThemeCaches, THEMES, themeById
@@ -190,7 +190,7 @@ const keys = new Set();
 const keyMoving = [false, false];
 let lan = { role: 'solo', token: null, code: null, base: '', source: null, events: null };
 let rtc = { peer: null, channel: null };
-// 在线房间（Colyseus 的 coop 中继房间）：和局域网版是同一套「房主出快照、客人发操作」，只是传输换成了这个 Session。
+// 在线房间（服务端的 coop 中继房间，server/coop-room.js）：和局域网版是同一套「房主出快照、客人发操作」，只是传输换成了这个 Session。
 let onlineSession = null;
 
 // ---- 全屏（所有游戏共用）----
@@ -479,7 +479,7 @@ async function coopConnect(role, run, busyText) {
   setOnlineInfo(busyText);
   let session = null;
   try {
-    session = new Session({ sdk: await loadSdk(), url: coopServer(), game: 'coop' });
+    session = new Session({ url: coopServer(), game: 'coop' });
     await run(session);
   } catch (error) { return setOnlineInfo(friendlyError(error), true); }
   onlineSession = session;

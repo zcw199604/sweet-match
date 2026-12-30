@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { pair, startServer, until } from './helpers.js';
 import { RULES } from '../../wallshot-core.js';
 
-// 阶段时长缩到 1/10：躲藏 500ms、瞄准 1.2s、揭晓 180ms。房间每次开局时才读这个值。
-process.env.WALLSHOT_TIME_SCALE = '0.1';
+// 阶段时长缩到 1/10：躲藏 500ms、瞄准 1.2s、揭晓 180ms。
+const vars = { WALLSHOT_TIME_SCALE: '0.1' };
 
 async function begin(t) {
-  const { url } = await startServer(t);
+  const { url } = await startServer(t, { vars });
   const room = await pair(url, 'wallshot');
   room.a.send('action', { type: 'ready' });
   room.b.send('action', { type: 'ready' });

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// 两个独立的浏览器上下文扮演两位玩家，连本机起的真实房间服务（playwright.config.js 里的第二个 webServer，需要先 npm --prefix server ci）。
+// 两个独立的浏览器上下文扮演两位玩家，连本机起的真实房间服务（playwright.config.js 里的第二个 webServer，用 wrangler dev 起）。
 async function player(browser, name) {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1000, height: 1200 } });
   const page = await context.newPage();
@@ -30,8 +30,8 @@ async function joinRoom(page, game, code) {
   await page.locator('.online-join input').fill(code.toLowerCase());
   await page.locator('.online-join .online-secondary').click();
 }
-// 慢网：发给这一页的服务端消息在 hold 期间先扣住，由测试按顺序放行。（Playwright 的 routeWebSocket 和
-// Colyseus SDK 传 protocols 的方式不兼容，所以在页面里包一层 WebSocket：最先注册的 message 监听把事件拦下，放行时重发。）
+// 慢网：发给这一页的服务端消息在 hold 期间先扣住，由测试按顺序放行。（在页面里包一层 WebSocket：
+// 最先注册的 message 监听把事件拦下，放行时重发。）
 async function slowNet(page) {
   await page.addInitScript(() => {
     const Native = window.WebSocket;

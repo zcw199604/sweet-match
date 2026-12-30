@@ -203,7 +203,7 @@ N×N 的池塘切成 N 块颜色，放 N 只鸭：每行、每列、每种颜色
 
 - **只有本地派对**：免登录，同一台设备上轮流玩，可加 AI；没有联机、榜单，也不计入「最近常玩」。手机要横屏（上游自带引导）。
 - **地图**：`monopoly-maps/` 里的 `.fpmap` 会随站点发布，进去点「选择地图」就能选（目前是「非常好地图」的 v0.0.11 正式版和 v0.1.0 测试版，来源和版权说明见该目录的 README）；也可以在弹窗里「导入本地文件」，支持 `.fpmap` / `.mmmap`。`.mmmap` 是加密格式，要求构建时的 `MAP_ENCRYPT_KEY` 和导出它的地图编辑器一致：默认用上游示例里的占位密钥；自己改过的话，在仓库的 Actions Variables 里设 `MONOPOLY_MAP_ENCRYPT_KEY`（16 位，本地构建时同名环境变量）。这个密钥会写进公开的前端产物，别当秘密用。
-- **云端存档**：登录了首页的身份（用户名 + 密码）后，大富翁的存档会同步到服务端，换设备、换浏览器输入同一个密码就能读档（读档前先选好同一张地图）。存档仍先存在本机 IndexedDB（库名 `mine-monopoly-saves`），云端是多出来的一份：没登录、离线或站点没配数据库时就只存本机，不影响玩；上传失败的记在 `localStorage` 的 `mm-save-outbox`，下次再试。每个身份最多保留最新的 20 条；某身份在一台设备上第一次同步时，会把本机已有的存档（最新 20 条）传上去一次。接口是 `GET / POST / DELETE /api/monopoly-saves`（`functions/api/monopoly-saves.js`，规则在 `monopoly-saves-core.js`，测试见 `test/monopoly-saves.test.js`），和榜单共用同一个 D1，第一次请求时自动建表 `monopoly_saves`。注意：`pid`（密码的 SHA-256）就是凭据，知道它就能读写这个身份的存档，而存档里含游戏脚本数据，所以别把密码给不信任的人。局域网版（`npm run lan`）没有这个接口，只存本机。
+- **云端存档**：登录了首页的身份（用户名 + 密码）后，大富翁的存档会同步到服务端，换设备、换浏览器输入同一个密码就能读档（读档前先选好同一张地图）。存档仍先存在本机 IndexedDB（库名 `mine-monopoly-saves`），云端是多出来的一份：没登录、离线或站点没配数据库时就只存本机，不影响玩；上传失败的记在 `localStorage` 的 `mm-save-outbox`，下次再试。每个身份最多保留最新的 20 条；某身份在一台设备上第一次同步时，会把本机已有的存档（最新 20 条）传上去一次。接口是 `GET / POST / DELETE /api/monopoly-saves`（路由在 `worker.js`），和榜单共用同一个 D1，第一次请求时自动建表 `monopoly_saves`。注意：`pid`（密码的 SHA-256）就是凭据，知道它就能读写这个身份的存档，而存档里含游戏脚本数据，所以别把密码给不信任的人。局域网版（`npm run lan`）没有这个接口，只存本机。
 - **去掉了上游的推广内容**：「给作者支持」按钮、微信 / 支付宝收款码弹窗、爱发电链接，以及 GitHub / 问卷 / B 站介绍视频按钮都不再出现。它们原本只挂在登录页，静态版跳过登录页后已经点不到，`static-mode.patch` 里把代码和收款码图片一并删掉（构建脚本还会再兜底删一次 `images/reward-qr-*`），只保留「更新日志」弹窗和版本号。
 - **许可证与版权**：包含它的站点公开部署时，按 GPL-3.0 需要提供对应源码；`monopoly-maps/` 里的地图是上游作者的作品，不属于本仓库，公开发布前请确认有权这么做。只自己玩的话，建议把站点（和仓库）设为访问受限。
 
@@ -216,7 +216,7 @@ N×N 的池塘切成 N 块颜色，放 N 只鸭：每行、每列、每种颜色
 - **本机缓存**：`localStorage` 的 `pao-recent` 是 `{ owner, games, pending }`——`games` 是上次从服务端拿到的快照，`pending` 是本机新产生、还没上报的增量，页面显示两者合并的结果。打开游戏时马上上报；游玩期间每 60 秒、回到首页、切后台 / 关页面（用 `sendBeacon`）时补报；连不上服务端时增量留在 `pending`，下次成功后补报，期间用本机缓存照常显示。缓存只属于一个身份：退出登录或换密码登录后，上一个身份的缓存会被丢弃，不会混进新身份。
 - **没配数据库或在局域网版里**（`npm run lan`、`http.server`）没有 `/api/recent`，会退化成只在本机记录。
 - **已知的小误差**：上报请求的响应丢了而服务端其实已经收到时，重试会让那一小段时长多算一次；页面关闭瞬间 `sendBeacon` 发不出去时会少算一小段。作为「大概玩了多久」的展示可以接受。
-- 代码：`recent-core.js`（状态合并、排序、格式化、服务端处理函数和内存 / D1 存储，浏览器和服务端共用，`test/recent.test.js`）、`functions/api/recent.js`（Pages Function）、`recent.js`（浏览器端：缓存、同步和首页渲染）；`app.js` 在打开游戏时记一次，`activity.js` 的计时器每秒累计一次。
+- 代码：`recent-core.js`（状态合并、排序、格式化、服务端处理函数和内存 / D1 存储，浏览器和服务端共用，`test/recent.test.js`）、`recent.js`（浏览器端：缓存、同步和首页渲染）；`app.js` 在打开游戏时记一次，`activity.js` 的计时器每秒累计一次。
 
 ## 账号设置
 
@@ -225,7 +225,7 @@ N×N 的池塘切成 N 块颜色，放 N 只鸭：每行、每列、每种颜色
 - **服务端**：存在 `prefs` 表（和榜单共用同一个 D1，第一次请求时自动建表），每个 `(pid, 设置项)` 一行，后写为准。接口是 `GET /api/prefs?pid=…` 和 `POST /api/prefs`（`{ pid, prefs: { … } }`，返回该身份全部设置）。只接受 `PREFS` 里登记过的设置项，取值类型要对，固定选项的设置还要在 `PREF_CHOICES` 里。
 - **本机缓存**：`localStorage` 的 `pao-prefs` 是 `{ owner, values, pending }`。改设置时本机立刻生效并马上上报；连不上时留在 `pending`，下次同步再报。打开页面和登录（含换身份）时拉取；进游戏时读当时的设置。缓存只属于一个身份，换人后作废。
 - **旧版本迁移**：以前数独档位和抓大鹅模式存在本机的 `pao-sudoku-level`、`pao-goose-mode`。第一次拉到身份设置后，服务端还没有的项用这两个旧值补上，然后删掉旧值；迁移前进游戏也先沿用旧值。
-- 代码：`prefs-core.js`（设置项登记、缓存合并、服务端处理函数和内存 / D1 存储，`test/prefs.test.js`）、`prefs.js`（浏览器端同步和迁移）、`functions/api/prefs.js`。
+- 代码：`prefs-core.js`（设置项登记、缓存合并、服务端处理函数和内存 / D1 存储，`test/prefs.test.js`）、`prefs.js`（浏览器端同步和迁移）。
 
 ## 全球榜单
 
@@ -237,19 +237,13 @@ N×N 的池塘切成 N 块颜色，放 N 只鸭：每行、每列、每种颜色
 - **改昵称**：榜单弹窗里的「我的昵称 → 保存」会 `POST /api/player`，把这个身份在**所有榜单**上的名字一起改掉；弹窗里也能查看 / 复制密码。登录时填的用户名和已有身份不一致时，同样会同步改名。
 - 旧版本的随机 `pao-pid` 不再使用，也不做迁移：老玩家登录后是一个新身份，旧成绩留在旧 pid 下。
 - **没有防作弊**：成绩由浏览器上报，服务端只检查范围（`leaderboard-core.js` 里每个榜的 `min` / `max`）。想挡住批量灌水，可以在 Cloudflare 的 WAF 里给 `/api/scores`、`/api/player` 和 `/api/recent` 加速率限制规则（后者的 GET 能探测某个密码是否有成绩）。密码就是凭证：服务端不验证登录，谁知道密码谁就是这个人，所以别用 `12345678` 这类弱密码，否则会被别人撞上同一个身份。
-- 代码分布：`leaderboard-core.js`（榜单定义、校验、纯 JS 的 SHA-256 与 `derivePid`、请求处理、内存 / D1 两种存储，浏览器和服务端共用）、`functions/api/scores.js` 和 `functions/api/player.js`（Pages Function）、`leaderboard.js`（浏览器端：登录门、提交成绩和弹窗）。哈希不用 `crypto.subtle`，因为 `npm run lan` 走的 http 局域网地址不是安全上下文。`test/leaderboard.test.js` 用内存存储和 `node:sqlite` 跑同一组用例，所以需要 Node 22 及以上才会跑到 D1 的 SQL，旧版本会跳过那几条。
+- 代码分布：`leaderboard-core.js`（榜单定义、校验、纯 JS 的 SHA-256 与 `derivePid`、请求处理、内存 / D1 两种存储，浏览器和服务端共用）、`leaderboard.js`（浏览器端：登录门、提交成绩和弹窗）。哈希不用 `crypto.subtle`，因为 `npm run lan` 走的 http 局域网地址不是安全上下文。`test/leaderboard.test.js` 用内存存储和 `node:sqlite` 跑同一组用例，所以需要 Node 22 及以上才会跑到 D1 的 SQL，旧版本会跳过那几条。
 
-### 部署：给 Pages 项目绑一个 D1 数据库
+### 部署：D1 数据库
 
-榜单数据存在 Cloudflare D1，部署前做一次（表会在第一次请求时自动创建，不需要迁移）：
+榜单数据存在 Cloudflare D1，由 `wrangler.jsonc` 绑定为 `DB`，表会在第一次请求时自动创建，不需要迁移。换一个账号部署时，先 `npx wrangler d1 create pao-arcade-scores`，再把得到的 `database_id` 填进 `wrangler.jsonc`。没有绑定时数据接口返回 503，游戏照常能玩。
 
-1. 创建数据库：`npx wrangler d1 create pao-arcade-scores`（或在 Cloudflare 控制台 Workers & Pages → D1 里新建）。
-2. 在 Pages 项目的 **Settings → Bindings → Add → D1 database** 里，变量名填 **`DB`**，选刚才的数据库；Production 和 Preview 环境都要加。
-3. 重新部署（推送到 `main` 即可）。`wrangler pages deploy .` 会自动带上 `functions/` 目录。
-
-没绑定时 `/api/scores` 返回 503，榜单弹窗会显示「榜单尚未配置数据库」，游戏本身不受影响。
-
-本地调试：`npx wrangler pages dev . --d1 DB` 会在本机起一个带 D1 的 Pages 环境，榜单数据存在 `.wrangler/` 里。`npm run lan` 和 `python3 -m http.server` 没有 `/api/scores`，榜单在那里会显示连不上。
+本地调试：`npm run dev` 会在本机起一个带 D1 的完整站点（<http://127.0.0.1:2567>），榜单数据存在 `.wrangler/` 里。`npm run lan` 和 `python3 -m http.server` 没有 `/api/scores`，榜单在那里会显示连不上。
 
 ## 游玩记录（隐藏看板）
 
@@ -259,10 +253,10 @@ N×N 的池塘切成 N 块颜色，放 N 只鸭：每行、每列、每种颜色
 - **怎么上报**：每累计 60 秒活跃时长发一次心跳，离开游戏界面、切到后台、关页面时补发一次（`sendBeacon`）。心跳带的是累计值（`active_ms`）和距这一段开始的时长（`elapsed_ms`），服务端用自己的时钟推算开始时间，重复或乱序的心跳不会多算；不满 5 秒的误触不上报。
 - **存储**：和榜单共用同一个 D1（绑定名 `DB`），表 `sessions` 第一次请求时自动创建，一行一段游玩。
 - **看板**：选「今天 / 近 7 天 / 近 30 天」，看总览、各游戏时长、玩家列表（点一行只看这个人）、24 小时热力图和时间线。
-- **访问令牌**：看板接口 `GET /api/admin/activity` 要求 `Authorization: Bearer <ADMIN_TOKEN>`。在 Pages 项目的 **Settings → Variables and Secrets** 里新增 Secret `ADMIN_TOKEN`（Production 和 Preview 都加），重新部署后在看板页输入同一个值，保存在这个浏览器的 `localStorage`（看板右上角「退出登录」清掉）。没配置时接口返回 503，一律不开放。令牌请用足够长的随机串，例如 `openssl rand -hex 24`。
+- **访问令牌**：看板接口 `GET /api/admin/activity` 要求 `Authorization: Bearer <ADMIN_TOKEN>`。用 `npx wrangler secret put ADMIN_TOKEN` 设置（不要写进仓库），然后在看板页输入同一个值，保存在这个浏览器的 `localStorage`（看板右上角「退出登录」清掉）。没配置时接口返回 503，一律不开放。令牌请用足够长的随机串，例如 `openssl rand -hex 24`。
 - **首页的管理员视图**：同一个浏览器登录过看板后，首页会多一个「📊 游玩记录」按钮（显示近 7 天总时长，点击进看板），每张游戏卡片右上角显示近 7 天所有玩家在这个游戏上的总时长。数据来自同一个 `/api/admin/activity`；没有令牌的浏览器不显示也不请求，令牌失效（401）会自动清掉。见 `ops-home.js`。
 - **要知道的限制**：隐藏页面不是安全措施，真正挡住别人的只有令牌；写入口 `POST /api/activity` 和榜单一样是公开的，只做范围校验，想防灌水可在 WAF 里给 `/api/activity` 加速率限制。清掉站点数据就是新玩家，同一个人换设备不会合并。D1 免费额度是每天 10 万次写入，心跳 60 秒一次，和榜单合计一般用不完。
-- 代码分布：`activity-core.js`（校验、请求处理、内存 / D1 存储、看板汇总函数）、`functions/api/activity.js` 和 `functions/api/admin/activity.js`（Pages Function）、`activity.js`（浏览器端计时和上报）、`ops.html`（看板）、`ops-home.js`（首页的管理员入口和卡片时长）、`_headers`（给看板加 `X-Robots-Tag`）。`test/activity.test.js` 与榜单一样用内存存储和 `node:sqlite` 跑同一组用例。
+- 代码分布：`activity-core.js`（校验、请求处理、内存 / D1 存储、看板汇总函数）、`activity.js`（浏览器端计时和上报）、`ops.html`（看板）、`ops-home.js`（首页的管理员入口和卡片时长）、`_headers`（给看板加 `X-Robots-Tag`）。`test/activity.test.js` 与榜单一样用内存存储和 `node:sqlite` 跑同一组用例。
 
 ## 泡噗 2 的主题
 
@@ -327,7 +321,11 @@ npx serve .
 
 ### 它是怎么工作的
 
-状态**只在服务端推进**（权威服务）：客户端只提交动作，服务端用和本地游戏同一份 `*-core.js` 规则校验后再广播，所以悔棋式作弊、抢步、看对手手牌都做不到。服务端在 `server/`（Node + [Colyseus](https://github.com/colyseus/colyseus)，MIT），每个房间一份状态；浏览器端是 `net-session.js`（连接、重连、续玩，不碰 DOM）和 `online-shell.js`（大厅 / 等待 / 对局条），Colyseus 的浏览器 SDK 是 `vendor/colyseus/colyseus.js`（UMD 单文件，随站点发布，点进联机页才加载）。
+状态**只在服务端推进**（权威服务）：客户端只提交动作，服务端用和本地游戏同一份 `*-core.js` 规则校验后再广播，所以悔棋式作弊、抢步、看对手手牌都做不到。服务端在 `server/`，和站点在同一个 Cloudflare Worker 里：**一个房间 = 一个 Durable Object，用房间码寻址**。浏览器端是 `net-client.js`（一条 WebSocket：收发、心跳、发现断线）、`net-session.js`（重连、续玩，不碰 DOM）和 `online-shell.js`（大厅 / 等待 / 对局条）。
+
+- 连接：浏览器连同域的 `wss://<站点>/api/room` → `worker.js` → `server/router.js` 校验来源、分配房间码 → 对应房间的 `GameRoom`（`server/room-object.js`，只管连接、存盘、定时）→ 玩法在 `arcade-room.js` / `coop-room.js`。消息是 JSON 数组 `[类型, 内容]`。
+- 存盘：没有消息时对象会休眠（连接不断、内存清空），所以座位和对局都存在对象自己的存储里，落子最多晚一秒存盘。部署新版本或对象重启时连接会断，客户端自动重连后接着玩。因此**适配器的状态必须能 `structuredClone`**，不能放函数。
+- 掉线：客户端 10 秒一次心跳，由运行时代答，不唤醒对象；连接悄悄断掉（没有关闭事件）时，服务端定时检查，最多约两分钟后按掉线处理。人都走光后存储清空，房间码可以重新用。
 
 适配器还有几个可选项：`seatCount(options)`（按创建选项决定真人座位数）、`auto(state)`（电脑代打：轮到没有真人的座位时房间定时调用）、`teamGame`（组队 / 合作局：有人离开时本局作废而不是判对方赢；可以是布尔值，也可以是 `(state) => 布尔值`）、`timer(state, now)` + `tick(state, now)`（带计时的游戏：到点由房间自动推进一步）。
 
@@ -336,32 +334,28 @@ npx serve .
 ### 本地运行
 
 ```bash
-npm --prefix server ci
-npm --prefix server start        # 监听 2567；不设 ALLOWED_ORIGINS 时接受任意网页来源（只用于本地）
-python3 -m http.server 4173      # 另开一个终端，打开 http://127.0.0.1:4173
+npm install
+npm run dev                      # wrangler dev，监听 2567：页面、数据接口、联机都在，不需要登录 Cloudflare
+# 直接打开 http://127.0.0.1:2567；用别的静态服务器打开页面时（比如测试用的 4173 端口），联机也会连到 2567
 ```
 
-localhost / 局域网地址打开的页面默认连 `ws://<本机>:2567`，可以用 `?net=ws://主机:端口` 或 `localStorage['pao-net-server']` 改；**线上域名下这两个覆盖都不生效**，只连 `wss://wss-game.zcw.work`，免得有人发一条带 `?net=` 的链接把别人的对局引到别处。
+localhost / 局域网地址打开的页面默认连 `ws://<本机>:2567`，可以用 `?net=ws://主机:端口` 或 `localStorage['pao-net-server']` 改；**线上域名下这两个覆盖都不生效**，只连自己域名下的 `/api/room`，免得有人发一条带 `?net=` 的链接把别人的对局引到别处。
 
 ### 部署
 
-服务端是一个 Docker 容器，只监听宿主机回环地址，前面用 Nginx（Nginx Proxy Manager）反代并**必须打开 WebSocket 支持**：
+联机随站点一起部署（见「部署到 Cloudflare Workers」），没有单独的步骤。
 
-```bash
-server/deploy.sh <ssh 主机别名>      # 打包 server/ + 规则文件 → 远端构建镜像 → 重启容器 → 等到就绪才算成功
-```
-
-- `ALLOWED_ORIGINS`（逗号分隔，支持 `https://*.example.com`）默认只放行线上前端 `https://game.zcw.work`；HTTP 跨域头和 WebSocket 升级都按它校验，没带 Origin 的连接一律拒绝。要让本地页面连线上服务做调试：`ALLOWED_ORIGINS=https://game.zcw.work,http://localhost:4173 server/deploy.sh <host>`。
-- 房间码由服务端生成（6 位随机数字），创建者凭一次性密钥入座，其余人必须带对房间码，所以不会有人误入或抢占别人的房间。
-- 更新 SDK：`npm --prefix server ci && npm run vendor`。部署时镜像里需要的 `third_party/` 依赖（目前是象棋引擎）由 `deploy.sh` 一并打包；新游戏的核心如果引入了新的相对路径依赖，要同步加进去。
+- 只接受同域页面发起的连接（`Origin` 的主机名要和请求的一致），没带 Origin 的一律拒绝。
+- 房间码由服务端生成（6 位随机数字），开房的那条连接就是创建者，其余人必须带对房间码；断线后凭只有本人知道的座位凭证回来。
+- 免费额度（每天 10 万次请求、13,000 GB-s）用完后当天会连不上，不会扣费。
 
 ### 测试
 
-`npm --prefix server test` 跑服务端（适配器的随机对局不变量、电脑代打、多人局作废 / 再来一局、中继房间的转发 / 限速 / 重连、视图不泄漏隐藏信息、房间码与入座校验、断线重连、弃局、再来一局 / 换边的各条分支、选项白名单、Origin 校验）。**这些测试也在 CI 里跑**（`.github/workflows/deploy-pages.yml` 的 `test` 任务，Node 22），失败会拦住部署。写服务端测试的两条规矩：端口用 `startServer(t)`（操作系统分配，不要自己挑端口），等结果用 `until(...)` 轮询（不要固定 sleep），否则在慢机器上会偶发失败；根目录 `npm test` 里的 `test/online-session.test.js` 用假 SDK 测客户端会话（重连、续玩、存储损坏）；`npx playwright test test/e2e/online.spec.js` 用两个真实浏览器上下文通过本机服务端互相对局（需要先 `npm --prefix server ci`，配置会自动起第二个 webServer）。
+`npm test` 会一起跑服务端测试 `server/test/`（适配器的随机对局不变量、电脑代打、多人局作废 / 再来一局、中继房间的转发 / 限速 / 重连、视图不泄漏隐藏信息、房间码与入座校验、断线重连、弃局、再来一局 / 换边的各条分支、选项白名单、来源校验、重启后恢复对局、掉线超时、失效连接清理）。它们用 Miniflare 跑在和线上相同的 workerd 运行时里。**这些测试也在 CI 里跑**（`.github/workflows/deploy.yml` 的 `test` 任务，Node 22），失败会拦住部署。写服务端测试的两条规矩：服务用 `startServer(t)` 起（端口由系统分配，时间类参数用 `vars` 调短），等结果用 `until(...)` 轮询（不要固定 sleep），否则在慢机器上会偶发失败；根目录 `npm test` 里的 `test/online-session.test.js` 用假连接测客户端会话（重连、续玩、存储损坏）；`npx playwright test test/e2e/online.spec.js` 用两个真实浏览器上下文通过本机服务端互相对局（需要先 `npm --prefix server ci`，配置会自动起第二个 webServer）。
 
 ## 局域网双人
 
-Cloudflare Pages 只托管静态文件，房间码服务需要单独运行 Node 服务：
+局域网房间码服务需要在自己的电脑上单独运行：
 
 ```bash
 npm install
@@ -372,27 +366,24 @@ npm run lan
 
 如果页面部署在 Cloudflare Pages，可以在弹窗的“局域网服务地址”中填写可访问的 Node 服务地址。也可以使用“Cloudflare Pages 直连”标签，手工交换 WebRTC 的 offer/answer，不需要房间服务。
 
-## Cloudflare Pages
+## 部署到 Cloudflare Workers
 
-创建 Pages 项目时使用本仓库：
+整个站点是一个 Worker（`sweet-match`，配置在 `wrangler.jsonc`）：静态文件直接返回，`/api/*` 进 `worker.js`（数据接口用 D1，联机房间用 Durable Object）。没有构建步骤，静态目录就是仓库根目录，**不该公开的文件列在 `.assetsignore`**，新增不公开的目录时要加进去。
 
-- **Build command**：留空
-- **Build output directory**：`/`（项目根目录）
-- **Functions**：无需配置
+```bash
+npm run build:monopoly   # 大富翁的产物不进仓库，部署前要先构建
+npm run deploy           # wrangler deploy
+```
 
-`app.js`、`art.js`、`themes.js`、`game-core.js`、`blast-shapes.js`、`goose.js`、`goose-core.js`、`goose-art.js`、`quest.js`、`quest-core.js`、`quest-art.js`、`park.js`、`park-core.js`、`pour.js`、`pour-core.js`、`pour-levels.js`、`g2048.js`、`g2048-core.js`、`suika.js`、`suika-core.js`、`tetris.js`、`tetris-core.js`、`skychef.js`、`skychef-core.js`、`skychef-art.js`、`sudoku.js`、`sudoku-core.js`、`vendor/`、`style.css` 和 `index.html` 会作为静态资源直接发布。新增四款的规则模块、视图模块、CSS，以及 `third_party/` 内被引用的开源模块也随站点直接发布。Node 局域网服务不能由 Pages 进程托管，需要在局域网电脑或另一台可访问的 Node 主机上运行。
+- **域名**：在 `wrangler.jsonc` 的 `routes` 里。`zcw.work` 的 DNS 不在 Cloudflare，`game.zcw.work` 要先在 `381363060.xyz` 的 **SSL/TLS → Custom Hostnames** 里登记，CNAME 指向它的回退源，再加一条路由。
+- **密钥**：`ADMIN_TOKEN`（看板用）用 `npx wrangler secret put ADMIN_TOKEN` 设置，部署不会清掉它。
 
 ### GitHub Actions 自动部署
 
-仓库内的 `.github/workflows/deploy-pages.yml` 会在 `main` 分支有新提交时运行 `npm ci`、`npm test`，测试通过后使用 Wrangler 自动部署到 Cloudflare Pages，也可以在 GitHub Actions 页面手动运行。
+`.github/workflows/deploy.yml` 在 `main` 有新提交时运行 `npm ci`、`npm test`，通过后构建大富翁并部署，也可以在 GitHub Actions 页面手动运行。在仓库的 **Settings → Secrets and variables → Actions** 中配置：
 
-在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置：
-
-- **Repository secret** `CLOUDFLARE_API_TOKEN`：Cloudflare API Token。Token 至少需要 Pages 编辑权限，并限制在目标账号内使用。
-- **Repository variable** `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账号 ID。
-- **Repository variable** `CLOUDFLARE_PAGES_PROJECT`：Pages 项目名称，必须先在 Cloudflare Pages 创建。
-
-工作流通过 `${{ secrets.CLOUDFLARE_API_TOKEN }}` 和 `${{ vars.CLOUDFLARE_ACCOUNT_ID }}`、`${{ vars.CLOUDFLARE_PAGES_PROJECT }}` 读取这些配置，并在部署前检查是否为空。不要把 API Token 写进仓库文件或普通变量。
+- **Secret** `CLOUDFLARE_API_TOKEN`：需要账号的 Workers Scripts 编辑、D1 编辑，以及 `381363060.xyz` 的 Workers Routes 编辑权限。
+- **Variable** `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账号 ID。
 
 ## 验证
 

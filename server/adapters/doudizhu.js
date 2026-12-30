@@ -10,6 +10,12 @@ function setNames(game, humans) {
   return game;
 }
 
+// 核心把随机数发生器（一个函数）放在牌局里，重新发牌时用；函数存不了盘，所以房间状态里只留种子盒 rng，推进时再临时装上。
+function step({ game, rng }, run) {
+  game.rng = rngFrom(rng);
+  try { return run(game); } finally { delete game.rng; }
+}
+
 export default {
   id: 'doudizhu',
   seats: 3,
@@ -17,14 +23,16 @@ export default {
   seatCount: ({ humans } = {}) => pick(humans, HUMANS, 2),
   init: ({ seed, humans } = {}) => {
     const count = pick(humans, HUMANS, 2);
-    return { humans: count, game: setNames(createGame({ rng: rngFrom({ s: seed }) }), count) };
+    const rng = { s: seed }, game = setNames(createGame({ rng: rngFrom(rng) }), count);
+    delete game.rng;
+    return { humans: count, rng, game };
   },
   canAct: (state, seat) => state.game.status === 'playing' && state.game.current === seat,
   // 核心先校验再改状态，失败时原样不动，所以可以直接在原对象上推进。
   apply: (state, seat, action) => {
     const g = state.game;
     let result;
-    if (action?.type === 'bid') result = bid(g, seat, action.score);
+    if (action?.type === 'bid') result = step(state, () => bid(g, seat, action.score));
     else if (action?.type === 'play') result = Array.isArray(action.cards) && action.cards.every(Number.isInteger) ? playCards(g, seat, action.cards) : { ok: false, reason: '请先选择手牌' };
     else if (action?.type === 'pass') result = pass(g, seat);
     else return { ok: false, message: '无法识别的操作' };
@@ -36,7 +44,7 @@ export default {
   auto: (state) => {
     const g = state.game;
     if (g.status !== 'playing' || g.current < state.humans) return null;
-    const result = aiStep(g);
+    const result = step(state, aiStep);
     if (!result.ok) return null;
     if (result.redeal) { setNames(g, state.humans); g.message = '都没人叫分，重新发牌。'; }
     return { ok: true, state };

@@ -1,7 +1,7 @@
 // 联机外壳：大厅（创建 / 加入）→ 等对手 → 对局条 + 游戏本体。游戏本体由各游戏的 mount 函数画，
 // 外壳只负责连接和房间；游戏通过 mount 的 `online` 参数（一个 Session）收状态、发动作。
 import { ONLINE_GAMES } from './online-games.js';
-import { Session, friendlyError, hasResume, isCode, loadSdk, normalizeCode, resolveServerUrl, shareUrl } from './net-session.js';
+import { Session, friendlyError, hasResume, isCode, normalizeCode, resolveServerUrl, shareUrl } from './net-session.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -217,8 +217,7 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
     busy = true;
     showLobby(busyText, false);
     try {
-      const sdk = await loadSdk();
-      const next = new Session({ sdk, url: serverUrl(), game, storage });
+      const next = new Session({ url: serverUrl(), game, storage });
       await run(next);
       if (!alive) { next.suspend(); return; }
       session = next;
@@ -243,7 +242,8 @@ export function mountOnlineShell(wrap, { game, onHud = () => {}, autoJoin = null
   function onStatus(status) {
     if (!alive) return;
     if (status === 'closed' && !leaving) {
-      toLobby(session?.closeReason === 'lost' ? '连接中断太久，这一局已经结束了。可以重新创建或加入房间。' : '房间已经关闭。', true);
+      const reasons = { lost: '连接中断太久，这一局已经结束了。可以重新创建或加入房间。', taken: '这一局已经在另一个页面打开，请到那边继续。' };
+      toLobby(reasons[session?.closeReason] ?? '房间已经关闭。', true);
     } else updateBar();
   }
   function toLobby(message, bad = false) {

@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Client } from '@colyseus/sdk';
-import { HOST_KEY, pair, startServer, until, watch } from './helpers.js';
+import { Client } from '../../net-client.js';
+import { pair, startServer, until, watch } from './helpers.js';
 
-process.env.BOT_DELAY_MS = '15';   // 电脑代打的间隔调短；房间每次调度时才读这个值
-const boot = async (t) => (await startServer(t)).url;
+const boot = async (t) => (await startServer(t, { vars: { BOT_DELAY_MS: '15' } })).url;   // 电脑代打的间隔调短
 
-// 三个人入座：创建者凭 hostKey，其余两人凭房间码。
+// 三个人入座：创建者直接入座，其余两人凭房间码。
 async function trio(url, game, options = {}) {
-  const a = await new Client(url).create(game, { hostKey: HOST_KEY, ...options });
+  const a = await new Client(url).create(game, options);
   const seenA = watch(a);
   await until(() => seenA.state?.code, { what: '创建者拿到房间码' });
   const code = seenA.state.code;
@@ -115,7 +114,7 @@ test('aeroplane 房间：2 人局一方退出 → 另一方获胜（和普通对
 
 test('房间座位数跟选项走：aeroplane 默认 2 人，3 人局要等第三个人', async (t) => {
   const url = await boot(t);
-  const a = await new Client(url).create('aeroplane', { hostKey: HOST_KEY, humans: 3 });
+  const a = await new Client(url).create('aeroplane', { humans: 3 });
   const seenA = watch(a);
   await until(() => seenA.state?.code, { what: '房间码' });
   assert.deepEqual(seenA.state.seats, ['online', 'empty', 'empty']);
@@ -125,4 +124,21 @@ test('房间座位数跟选项走：aeroplane 默认 2 人，3 人局要等第�
   a.send('action', { type: 'roll' });
   await until(() => seenA.rejects.length, { what: '人没齐不能开局' });
   assert.match(seenA.rejects[0], /没到齐/);
+});
+
+test('3 人局还在等人时有人退出：只空出座位，不作废也不锁房，换个人补上照常开局', async (t) => {
+  const url = await boot(t);
+  const a = await new Client(url).create('aeroplane', { humans: 3 }), seenA = watch(a);
+  await until(() => seenA.state?.code, { what: '房间码' });
+  const { code } = seenA.state;
+  const b = await new Client(url).join('aeroplane', { code });
+  await until(() => seenA.state.seats.join() === 'online,online,empty', { what: '第二人入座' });
+  await b.leave(true);
+  await until(() => seenA.state.seats.join() === 'online,empty,empty', { what: '第二人退出' });
+  assert.equal(seenA.state.result.over, false);
+  await new Client(url).join('aeroplane', { code });
+  await new Client(url).join('aeroplane', { code });
+  await until(() => seenA.state.seats.join() === 'online,online,online', { what: '补齐三人' });
+  a.send('action', { type: 'roll' });
+  await until(() => seenA.state.version > 0, { what: '开局掷骰' });
 });

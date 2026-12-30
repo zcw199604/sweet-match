@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { legalMoves as junqiMoves } from '../../junqi-core.js';
 import { suggestedMove } from '../../doudizhu-core.js';
 import { previewAeroplane } from '../../aeroplane-core.js';
-import { adapters } from '../adapters/index.js';
+import { adapters } from './stored.js';
 import { rngFrom } from '../adapters/util.js';
 
 const wire = (value) => JSON.parse(JSON.stringify(value));
@@ -204,4 +204,22 @@ test('aeroplane: 掷骰结果由服务端决定（同种子同结果），非法
   const view = wire(a.view(rolled, rolled.game.turn === 0 ? 0 : 1));
   assert.ok(previewAeroplane(view, view.legal[0]), '客户端凭 view 能预览路线');
   assert.equal(JSON.stringify(view).includes('rng'), false);
+});
+
+test('每个适配器的状态都存得了盘：存取一遍再推进，结果和没存过一样', () => {
+  for (const [id, a] of Object.entries(adapters)) {
+    const state = a.init({ seed: 7 });
+    assert.deepEqual(structuredClone(state), state, id);
+    assert.deepEqual(JSON.parse(JSON.stringify(a.view(structuredClone(state), 0, 1000))), JSON.parse(JSON.stringify(a.view(state, 0, 1000))), id);
+  }
+  // 斗地主重新发牌要用随机数：存盘之后发出来的牌必须和没存过的一样
+  const a = adapters.doudizhu;
+  const redeal = (stored) => {
+    let state = a.init({ seed: 7, humans: 3 });
+    if (stored) state = structuredClone(state);
+    for (const seat of [0, 1, 2]) state = a.apply(state, seat, { type: 'bid', score: 0 }).state;
+    return structuredClone(state);
+  };
+  assert.deepEqual(redeal(true), redeal(false));
+  assert.equal(redeal(true).game.phase, 'bidding');
 });

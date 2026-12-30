@@ -1,0 +1,17 @@
+# 站点目录就是仓库根目录，这里列出不随站点公开的文件（写法同 .gitignore）
+.*
+!.well-known
+node_modules
+/worker.js
+/wrangler.jsonc
+/server
+/test
+/test-results
+/playwright-report
+/playwright.config.js
+/scripts
+/helloagents
+/monopoly-maps
+/package.json
+/package-lock.json
+/*.md

@@ -1,5 +1,5 @@
 // 「最近常玩」的共享部分：每个游戏最后一次打开的时间和累计游玩时长，按最后打开排序。
-// 浏览器（recent.js）和 Cloudflare Pages Function（functions/api/recent.js）都从这里取用，
+// 浏览器（recent.js）和 Worker（worker.js）都从这里取用，
 // 测试用内存存储，线上用 D1。这里不碰 DOM，也不碰 localStorage。
 //
 // 同步模型：服务端是每个 pid 的汇总（last 取最大、ms 累加），本机缓存 = 服务端快照 + 还没上报的增量。

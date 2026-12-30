@@ -1,0 +1,16 @@
+{
+  "name": "sweet-match",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],   // 联机适配器和房间用 process.env 读可选配置
+  "workers_dev": false,
+  "preview_urls": false,
+  // zcw.work 的 DNS 不在 Cloudflare，game.zcw.work 要先在 381363060.xyz 的 SaaS 自定义主机名里登记，再在这里加一条同样的路由
+  "routes": [{ "pattern": "game.381363060.xyz/*", "zone_name": "381363060.xyz" }],
+  // 不该公开的文件写在 .assetsignore。找不到的路径返回首页，和原来的 Pages 一致
+  "assets": { "directory": ".", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "pao-arcade-scores", "database_id": "35bd0b76-9c62-435d-a7ac-b25b43f6aebd" }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }]
+  // ADMIN_TOKEN 是 secret，不写在这里：npx wrangler secret put ADMIN_TOKEN
+}

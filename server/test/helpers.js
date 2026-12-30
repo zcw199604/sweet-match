@@ -1,7 +1,6 @@
-import { Client } from '@colyseus/sdk';
+import { Client } from '../../net-client.js';
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-export const HOST_KEY = 'host-key-0123456789abcdef';
 
 // 轮询直到 check() 为真。固定 sleep 在慢机器（CI）上会偶发失败，所以断言前一律等条件而不是等时间。
 export async function until(check, { timeout = 5000, interval = 10, what = '条件' } = {}) {
@@ -24,9 +23,9 @@ export function watch(room) {
   return box;
 }
 
-// 创建者凭 hostKey 建房，读到服务端生成的房间码；对方凭房间码加入；等到双方都看到「两个座位都在线」。
+// 创建者建房，读到服务端生成的房间码；对方凭房间码加入；等到双方都看到「两个座位都在线」。
 export async function pair(url, game, options = {}) {
-  const a = await new Client(url).create(game, { hostKey: HOST_KEY, ...options });
+  const a = await new Client(url).create(game, options);
   const seenA = watch(a);
   await until(() => seenA.state?.code, { what: '创建者拿到房间码' });
   const code = seenA.state.code;
@@ -45,13 +44,23 @@ export async function play(seen, steps) {
   }
 }
 
-// 起一个监听在「操作系统分配的空闲端口」上的服务端。不要自己挑端口：挑到别的程序占着的就会 EADDRINUSE，
-// 而且 listen 的错误是异步抛出的，表现成测试莫名其妙卡到超时。
-import { createServer } from '../index.js';
-export async function startServer(t, options = { allowedOrigins: [''] }) {
-  const server = createServer(options);
-  await server.listen(0);
-  const port = server.transport.server.address().port;
-  t.after(() => server.gracefullyShutdown(false));
-  return { server, port, url: `ws://localhost:${port}` };
+// 把 Worker 打成一个包，用 Miniflare（和线上同一个 workerd 运行时）跑起来，端口由系统分配。
+// vars 是环境变量；persist 给一个目录就把存储落盘，关掉再用同一个目录起，等于线上对象被重启。
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+let bundle = null;
+const bundled = () => (bundle ??= build({
+  entryPoints: [new URL('../../worker.js', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:*', 'node:*']
+}).then((result) => result.outputFiles[0].text));
+
+export async function startServer(t, { vars = {}, persist } = {}) {
+  const server = new Miniflare({ ...convertV4MiniflareOptions({
+    modules: true, script: await bundled(), compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_compat'],
+    durableObjects: { ROOMS: { className: 'GameRoom', useSQLite: true } },
+    bindings: { ALLOWED_ORIGINS: '*', ...vars }
+  }), ...(persist ? { resourcePersistencePath: persist } : {}) });
+  const stop = () => server.dispose();
+  t.after(() => stop().catch(() => {}));   // 测试里可能已经自己关过一次
+  const { host } = await server.ready;
+  return { server, stop, url: `ws://${host}`, host };
 }

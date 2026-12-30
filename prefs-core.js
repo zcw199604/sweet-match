@@ -1,5 +1,5 @@
 // 跟着身份（pid）走的游戏设置，比如扫雷的「无猜」开关：换浏览器输入同一个密码，设置也跟着回来。
-// 浏览器（prefs.js）和 Cloudflare Pages Function（functions/api/prefs.js）都从这里取用，
+// 浏览器（prefs.js）和 Worker（worker.js）都从这里取用，
 // 测试用内存存储，线上用 D1。这里不碰 DOM，也不碰 localStorage。
 //
 // 同步模型：每个设置项各自「后写为准」。本机缓存 { owner, values, pending }：values 是当前生效的值，

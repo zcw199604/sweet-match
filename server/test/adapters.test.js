@@ -7,7 +7,7 @@ import * as gomoku from '../../gomoku-core.js';
 import { createXiangqi, legalMoves as xiangqiMoves } from '../../xiangqi-core.js';
 import { move } from '../../g2048-core.js';
 import { chord, neighbours as mineNeighbours, reveal, toggleFlag } from '../../minesweeper-core.js';
-import { adapters } from '../adapters/index.js';
+import { adapters } from './stored.js';
 import { rngFrom } from '../adapters/util.js';
 
 const wire = (value) => JSON.parse(JSON.stringify(value));
@@ -280,4 +280,17 @@ test('minesweeper 合作：一起扫完一起赢；谁踩雷都一起输，并�
 test('minesweeper 合作：先手由种子决定，两人都有机会先手', () => {
   const turns = new Set([1, 2, 3, 4].map((seed) => adapters.minesweeper.init({ seed, mode: 'coop' }).turn));
   assert.deepEqual([...turns].sort(), [0, 1]);
+});
+
+test('重复局面判和：历史跟着状态一起存盘，休眠不会清零（斗兽棋、象棋）', () => {
+  const shuffle = (a, moves) => {
+    let state = a.init({ seed: 1 }), plies = 0;
+    for (; plies < 40 && !a.result(state).over; plies++) state = a.apply(state, plies % 2, moves[plies % 4]).state;
+    return [plies, a.result(state)];
+  };
+  // 双方各拿一枚棋子来回走
+  const [jungle, jungleEnd] = shuffle(adapters.jungle, [{ from: 42, to: 43 }, { from: 14, to: 7 }, { from: 43, to: 42 }, { from: 7, to: 14 }]);
+  assert.deepEqual([jungle <= 12, jungleEnd.over, jungleEnd.winner], [true, true, null]);
+  const [xiangqi, xiangqiEnd] = shuffle(adapters.xiangqi, [{ from: 'a0', to: 'a1' }, { from: 'a9', to: 'a8' }, { from: 'a1', to: 'a0' }, { from: 'a8', to: 'a9' }]);
+  assert.deepEqual([xiangqi <= 16, xiangqiEnd.over, xiangqiEnd.winner], [true, true, null]);
 });

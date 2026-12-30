@@ -1,5 +1,5 @@
 // 全球榜单的共享部分：榜单定义、输入校验、请求处理和存储。
-// 浏览器（leaderboard.js）和 Cloudflare Pages Function（functions/api/scores.js）都从这里取用，
+// 浏览器（leaderboard.js）和 Worker（worker.js）都从这里取用，
 // 测试用内存存储，线上用 D1。这里不碰 DOM，也不碰 localStorage。
 
 const MAX_SCORE = 9_999_999;
@@ -223,7 +223,7 @@ export async function handleScores(request, store, now = Date.now()) {
   return json(405, { error: '不支持的请求方式' });
 }
 
-// 身份接口（functions/api/player.js）：
+// 身份接口（/api/player）：
 //   GET  ?pid=…           → { exists, name, boards }，登录前预览这个密码对应的身份
 //   POST { pid, name }    → 把该 pid 在所有榜上的昵称一并改掉，返回 { name, boards }
 // 另需要 store.profile(pid) → { name, boards } | null 和 store.rename(pid, name) → 改了几行。

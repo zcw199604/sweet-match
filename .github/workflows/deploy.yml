@@ -1,4 +1,4 @@
-name: Test and deploy Cloudflare Pages
+name: Test and deploy
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-pages-${{ github.ref }}
+  group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,25 +26,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            server/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
-      # 联机房间服务（server/）有自己的依赖；它的测试会直接 import 仓库根的 *-core.js，所以要在完整检出里跑。
-      - name: Install server dependencies
-        run: npm --prefix server ci
-
-      - name: Run core and LAN tests
+      - name: Run tests
         run: npm test
 
-      - name: Run online room server tests
-        run: npm --prefix server test
-
   deploy:
-    name: Deploy to Cloudflare Pages
+    name: Deploy to Cloudflare Workers
     needs: test
     runs-on: ubuntu-24.04
     env:
@@ -52,7 +42,6 @@ jobs:
       # Variables are preferred; the secret fallback keeps existing repositories working
       # when account/project values were entered as Secrets instead.
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || secrets.CLOUDFLARE_PAGES_PROJECT }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -78,24 +67,11 @@ jobs:
           missing=()
           [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || missing+=(CLOUDFLARE_API_TOKEN secret)
           [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID variable)
-          [[ -n "${CLOUDFLARE_PAGES_PROJECT:-}" ]] || missing+=(CLOUDFLARE_PAGES_PROJECT variable)
           if (( ${#missing[@]} )); then
             echo "Missing GitHub Actions configuration: ${missing[*]}" >&2
             exit 1
           fi
 
-      - name: Create Pages project when missing
-        uses: cloudflare/wrangler-action@v4
-        continue-on-error: true
-        with:
-          apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages project create "${{ env.CLOUDFLARE_PAGES_PROJECT }}" --production-branch "${{ github.ref_name }}"
-
-      - name: Deploy static site
-        id: deploy-pages
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy . --project-name "${{ env.CLOUDFLARE_PAGES_PROJECT }}" --branch "${{ github.ref_name }}"
+      # 页面、数据接口、联机房间一次部署（wrangler.jsonc）
+      - name: Deploy
+        run: npm ci && npm run deploy

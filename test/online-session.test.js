@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session, SERVER_DEFAULT, friendlyError, hasResume, isCode, normalizeCode, randomKey, resolveServerUrl, shareUrl } from '../net-session.js';
+import { Session, friendlyError, hasResume, isCode, normalizeCode, resolveServerUrl, shareUrl } from '../net-session.js';
 import { ONLINE_GAMES, isOnlineGame } from '../online-games.js';
 import { adapters } from '../server/adapters/index.js';
 
@@ -42,14 +42,14 @@ const make = (extra = {}, sdkOptions) => {
 };
 const statePayload = (extra = {}) => ({ game: 'gomoku', code: '123456', version: 0, seat: 0, seats: ['online', 'empty'], view: { turn: 1 }, result: { over: false, winner: null }, ...extra });
 
-test('resolveServerUrl: 线上页面只连线上服务；本机/局域网可以用 ?net= 或本机存储覆盖', () => {
-  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work' }), SERVER_DEFAULT);
-  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work', search: '?net=wss://evil.example' }), SERVER_DEFAULT, '线上页面不接受 ?net=');
-  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work', stored: 'wss://evil.example' }), SERVER_DEFAULT);
+test('resolveServerUrl: 线上页面只连自己的域名；本机/局域网可以用 ?net= 或本机存储覆盖', () => {
+  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work' }), 'wss://game.zcw.work');
+  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work', search: '?net=wss://evil.example' }), 'wss://game.zcw.work', '线上页面不接受 ?net=');
+  assert.equal(resolveServerUrl({ hostname: 'game.zcw.work', stored: 'wss://evil.example' }), 'wss://game.zcw.work');
   assert.equal(resolveServerUrl({ hostname: 'localhost' }), 'ws://localhost:2567');
   assert.equal(resolveServerUrl({ hostname: '192.168.1.8' }), 'ws://192.168.1.8:2567');
   assert.equal(resolveServerUrl({ hostname: '127.0.0.1', search: '?net=ws://127.0.0.1:3001' }), 'ws://127.0.0.1:3001');
-  assert.equal(resolveServerUrl({ hostname: 'localhost', stored: 'wss://wss-game.zcw.work' }), 'wss://wss-game.zcw.work');
+  assert.equal(resolveServerUrl({ hostname: 'localhost', stored: 'wss://game.zcw.work' }), 'wss://game.zcw.work');
   assert.equal(resolveServerUrl({ hostname: 'localhost', search: '?net=javascript:alert(1)' }), 'ws://localhost:2567', '只认 ws/wss');
 });
 
@@ -60,12 +60,6 @@ test('房间码：去掉空格和分隔符，只接受 6 位数字', () => {
   assert.equal(isCode('012345'), true);
   for (const bad of ['12345', '1234567', 'ABCDEF', '12345A', '']) assert.equal(isCode(bad), false, bad);
   assert.equal(shareUrl('https://game.zcw.work', 'xiangqi', '123456'), 'https://game.zcw.work/?game=xiangqi&room=123456');
-});
-
-test('randomKey：24 位十六进制，每次不同', () => {
-  const a = randomKey(), b = randomKey();
-  assert.match(a, /^[0-9a-f]{24}$/);
-  assert.notEqual(a, b);
 });
 
 test('ONLINE_GAMES：每个游戏都有座位称呼和挂载入口；选项有默认值', () => {
@@ -92,14 +86,13 @@ test('选项的每个取值都会被服务端接受：座位数在登记的称�
   }
 });
 
-test('create：带创建者密钥和选项，注册完 handler 就发 sync，状态推进到 getter', async () => {
+test('create：带上选项，注册完 handler 就发 sync，状态推进到 getter', async () => {
   const { session, log } = make();
   const events = [];
   session.on('state', (p) => events.push(p.version));
   await session.create({ target: 512 });
   assert.equal(log.created[0].game, 'gomoku');
-  assert.equal(log.created[0].options.target, 512);
-  assert.match(log.created[0].options.hostKey, /^[0-9a-f]{24}$/);
+  assert.deepEqual(log.created[0].options, { target: 512 });
   const room = log.rooms[0];
   assert.deepEqual(room.sent, [['sync', undefined]]);
   assert.equal(session.status, 'live');
@@ -195,6 +188,16 @@ test('服务端以「主动退出」关闭码断开 → 直接关闭，不重连
   assert.deepEqual([session.status, session.closeReason], ['closed', 'left']);
 });
 
+test('同一局在另一个标签页打开（4002）→ 这边停下不重连，记录留着（刷新可以拿回座位）', async () => {
+  const { session, log, storage } = make();
+  await session.create();
+  log.rooms[0].drop(4002);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(log.reconnected.length, 0);
+  assert.deepEqual([session.status, session.closeReason], ['closed', 'taken']);
+  assert.equal(storage.m.size, 1);
+});
+
 test('leave：以主动退出离开，清掉记录，之后即使收到断线通知也不重连', async () => {
   const { session, log, storage } = make();
   await session.create();
@@ -249,10 +252,9 @@ test('存储坏了（隐私模式、被禁用）也不影响联机', async () =>
 });
 
 test('friendlyError：常见失败换成人话', () => {
-  assert.match(friendlyError(new Error('房间码不对')), /房间不存在/);
-  assert.match(friendlyError(new Error('no rooms found with provided criteria')), /房间不存在/);
-  assert.match(friendlyError(new Error('fetch failed')), /连不上/);
-  assert.match(friendlyError(new Error('Room connection was closed unexpectedly (1006)')), /连不上/);
+  assert.match(friendlyError(new Error('房间不存在，或者已经满员。')), /核对房间码/);
+  assert.match(friendlyError(new Error('timeout')), /连不上/);
+  assert.match(friendlyError(new Error('closed unexpectedly')), /连不上/);
   assert.equal(friendlyError(new Error('别的错误')), '别的错误');
   assert.match(friendlyError(undefined), /联机失败/);
 });
@@ -291,4 +293,24 @@ test('再来一局：连接中断时不会悄悄丢，而是告诉玩家', async
   assert.equal(log.rooms[0].sent.length, 1, '只有最初的 sync');
   assert.match(rejects[0], /重连/);
   assert.equal(rejects.length, 1);
+});
+
+test('重连请求还没回来时玩家离开：不把会话救活，新连接按离开的方式关掉', async () => {
+  for (const [how, consented] of [['leave', true], ['suspend', false]]) {
+    const { session, log, storage } = make();
+    const statuses = [];
+    session.on('status', (s) => statuses.push(s));
+    await session.create();
+    let arrive;
+    const reconnect = session.sdk.Client.prototype.reconnect;
+    session.sdk.Client.prototype.reconnect = async function (token) { await new Promise((r) => { arrive = r; }); return reconnect.call(this, token); };
+    log.rooms[0].drop(1006);
+    await new Promise((r) => setTimeout(r, 5));
+    await session[how]();
+    arrive();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(statuses, ['live', 'reconnecting', 'closed'], how);
+    assert.equal(log.rooms[1].leftWith, consented, how);
+    assert.equal(storage.m.size, consented ? 0 : 1, how);
+  }
 });
